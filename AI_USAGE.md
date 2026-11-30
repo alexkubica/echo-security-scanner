@@ -10,6 +10,7 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Implementing the database lifecycle, query layer, API, worker, and Compose setup, then checking them across actual process and database boundaries.
 - Adding local pgAdmin access and database connection instructions, then verifying login, the preconfigured server, and the sample SQL through the browser.
 - Simplifying local pgAdmin access with desktop mode and its password command, while preserving the existing profile and PostgreSQL password authentication.
+- Reviewing the complete project, reproducing worker exit-status bugs, accidental CVE-text erasure, and incorrect HTTP error codes before fixing them. The review also measured real query costs to avoid adding unnecessary infrastructure.
 
 ## Where correction was needed
 
@@ -23,13 +24,14 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 
 ## Verification performed
 
-- Node 26: type checking, formatting, build, 26 unit tests, and 20 PostgreSQL integration tests passed.
+- Node 26: type checking, formatting, build, 26 unit tests, and 26 PostgreSQL integration tests passed after the code review.
 - Tests cover parsing, duplicate findings, absent fixes, unknown severity, subprocess errors/timeouts/cancellation, rollback, failed/empty rescans, severity filtering, database unavailability, scheduling, and worker exclusivity.
 - Native Trivy scanned all ten assigned images; live HTTP checks exercised all five endpoints.
 - A fresh remote checkout passed `npm ci`, checks, and build. Compose initialized empty PostgreSQL and Trivy-cache volumes, scanned all ten images, and served the results. Reapplying migrations and seeding succeeded.
 - GitHub Actions passed on Node 26 with PostgreSQL 17. Links and the captured API example are in `TASKS.md`.
 - pgAdmin's Query Tool returned all ten configured images. Container `psql` and the host connection settings were checked against the same database.
 - Automatic pgAdmin login and database access were checked in the browser with both the existing settings and a separate fresh instance; the temporary instance was then removed.
+- Review regressions failed before their fixes and passed afterward. A rebuilt container served all five API routes; an isolated worker restarted and reacquired its database lock after forced connection loss. A deliberately failing scratch test verified that both test commands exclude `work/`. The npm audit reported zero known vulnerabilities at review time.
 
 ## Limits
 

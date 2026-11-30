@@ -116,7 +116,7 @@ erDiagram
 
 - `images`: unique `(name, tag)`; seed the exact assignment list idempotently. Scheduling state belongs here.
 - `scan_runs`: transitions from `running` to `succeeded` or `failed`; completed attempts have a finish timestamp. Failed attempts contain a bounded error message. Select the latest successful run per image for vulnerability queries, and the latest attempt separately for status.
-- `cves`: canonical CVE identity and descriptive metadata. Effective severity is derived from findings in the requested scope rather than stored as a global mutable value.
+- `cves`: canonical CVE identity and descriptive metadata. New nonempty text updates the shared metadata; omitted titles or descriptions preserve known values, including across package findings in one report. Effective severity is derived from findings in the requested scope rather than stored as a global mutable value.
 - `findings`: one CVE affecting one package occurrence in one scan. Fixed version and severity source may be absent. Package identity combines Trivy's UID (falling back to package ID/PURL), package name, installed version, and package path. Uniqueness includes scan, CVE, ecosystem, target, and package identity.
 - Indexes support image/tag lookup, latest scans per image, findings by scan, and findings by CVE. A partial unique index prevents two running scans for an image.
 
@@ -126,6 +126,7 @@ erDiagram
 - Scan one image at a time to bound resource use and avoid Trivy cache contention. Never run two attempts for one image simultaneously. Slow scans can delay later images; the 15-minute interval is a scheduling target, not a completion-time guarantee.
 - An attempt has a timeout; one failed image does not abort other due images. Retry at the next scheduled interval initially, avoiding an extra retry subsystem.
 - On shutdown, stop scheduling, terminate or finish active subprocesses within a bounded grace period, and close database connections.
+- Database connection loss exits the worker with failure so Compose can restart it. An intentional shutdown exits cleanly. A one-shot batch exits with failure if any scan fails; the scheduled worker continues to the next image after individual scan failures.
 - Recover attempts left running by an interrupted worker before scheduling them again. This policy assumes one worker instance.
 - Scan from the registry using the configured platform; preserve the returned digest and keep Trivy's vulnerability database/cache current. Avoid claiming repeatable CVE counts across database updates.
 

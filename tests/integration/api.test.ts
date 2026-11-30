@@ -23,6 +23,20 @@ async function scan(name = 'nginx', result = fixture) {
 }
 
 describe('REST API with PostgreSQL', () => {
+  it.each([
+    { payload: '{oops', status: 400 },
+    { payload: JSON.stringify('x'.repeat(1_048_576)), status: 413 },
+  ])('preserves client error status $status', async ({ payload, status }) => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/images',
+      headers: { 'content-type': 'application/json' },
+      payload,
+    });
+    expect(response.statusCode).toBe(status);
+    expect(response.json()).toEqual({ error: 'Invalid request' });
+  });
+
   it('returns 503 when the database is unavailable', async () => {
     const unavailable = connectDatabase(
       'postgresql://scanner:scanner@127.0.0.1:1/scanner_test',

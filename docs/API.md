@@ -12,6 +12,7 @@ All five endpoints are implemented. HTTP injection tests verify their behavior a
 - An unknown image or CVE returns `404`. A known, successfully scanned image with no matching CVEs returns an empty list.
 - A known image with no successful scan returns an empty list with `scan: null`. It must not be represented as a successful clean scan.
 - Database unavailability returns `503`; unexpected errors return `500` without internal SQL or credentials.
+- Framework client errors keep their HTTP status, including `400` for malformed JSON and `413` for oversized bodies, with a generic error message.
 - Ordering: image name/tag, then CVE ID, then package name/version/target. Pagination is deferred for the fixed ten-image scope.
 
 ## `GET /api/images`

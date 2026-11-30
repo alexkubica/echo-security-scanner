@@ -115,7 +115,7 @@ npm run dev:api
 npm run dev:worker
 ```
 
-Stop containerized API/worker processes before running their native counterparts. A database advisory lock rejects a second worker. For a single pass over due images, stop any running worker and use `npm run scan:once`; already-current images are skipped. After `npm run build`, use `npm run start:api` and `npm run start:worker` for compiled code.
+Stop containerized API/worker processes before running their native counterparts. A database advisory lock rejects a second worker. For a single pass over due images, stop any running worker and use `npm run scan:once`; already-current images are skipped, and the command exits with status 1 if any attempted scan fails. After `npm run build`, use `npm run start:api` and `npm run start:worker` for compiled code.
 
 Keep `.env` local; `.env.example` contains development defaults only. Startup validates configuration without including connection credentials in validation errors.
 
@@ -169,6 +169,7 @@ Choose a CVE returned by `/api/cves` for reverse lookup; examples can disappear 
 ## Troubleshooting and scope
 
 - A failed image does not stop the batch. Inspect `latestAttempt` in `/api/images` and `docker compose logs worker`; previous successful results remain available.
+- A worker database-connection failure is logged and exits with status 1. Compose restarts the worker after failures; it reacquires the singleton lock and recovers interrupted attempts. Native workers must be started again manually. An intentional `docker compose stop worker` remains stopped.
 - Initial downloads, registry limits, and network failures can delay scans. Failed scans retry at the next scheduled interval; scans run sequentially to avoid cache contention.
 - Several assigned images are end-of-life. Trivy logs coverage warnings; zero reported CVEs is not proof of a secure image.
 - The scanner API has no authentication, distributed queue, historical-results API, or retention automation. Scan history accumulates. pgAdmin uses automatic desktop login and is available only on localhost.
@@ -179,6 +180,7 @@ Choose a CVE returned by `/api/cves` for reverse lookup; examples can disappear 
 - [Design and schema](DESIGN.md): architecture, decisions, database diagram, and limitations.
 - [Interview walkthrough](docs/WALKTHROUGH.md): demonstration plan and reasoning prompts.
 - [AI usage](AI_USAGE.md): assistance, corrections, and verification limits.
+- [Code review](docs/REVIEW.md): fixed findings, measured performance, and deferred improvements.
 - [Agent instructions](AGENTS.md): concise coding agreement.
 
 Keep changes small and explainable. Run checks, build, and relevant integration tests, update the task tracker and docs, then commit and push to `main`.

@@ -51,18 +51,16 @@ export async function completeScan(
     if (!scan || scan.status !== 'running')
       throw new Error('Scan is not running');
 
-    const uniqueCves = [
-      ...new Map(
-        result.findings.map((finding) => [
-          finding.cveId,
-          {
-            id: finding.cveId,
-            title: finding.title,
-            description: finding.description,
-          },
-        ]),
-      ).values(),
-    ];
+    const byCve = new Map<string, typeof cves.$inferInsert>();
+    for (const finding of result.findings) {
+      const previous = byCve.get(finding.cveId);
+      byCve.set(finding.cveId, {
+        id: finding.cveId,
+        title: finding.title || previous?.title || '',
+        description: finding.description || previous?.description || '',
+      });
+    }
+    const uniqueCves = [...byCve.values()];
 
     // Bound each statement's parameter count for large reports.
     for (let offset = 0; offset < uniqueCves.length; offset += 500) {
@@ -72,8 +70,8 @@ export async function completeScan(
         .onConflictDoUpdate({
           target: cves.id,
           set: {
-            title: sql`excluded.title`,
-            description: sql`excluded.description`,
+            title: sql`COALESCE(NULLIF(excluded.title, ''), ${cves.title})`,
+            description: sql`COALESCE(NULLIF(excluded.description, ''), ${cves.description})`,
           },
         });
     }

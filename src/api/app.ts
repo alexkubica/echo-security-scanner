@@ -18,6 +18,15 @@ export function createApp(db: Database, logLevel = 'info') {
   app.setErrorHandler((error, request, reply) => {
     if (error && typeof error === 'object' && 'validation' in error)
       return reply.code(400).send({ error: 'Invalid request parameters' });
+    if (
+      error &&
+      typeof error === 'object' &&
+      'statusCode' in error &&
+      typeof error.statusCode === 'number' &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+    )
+      return reply.code(error.statusCode).send({ error: 'Invalid request' });
     // Drizzle wraps driver errors; only log error codes, never SQL or parameter values.
     const code = errorCode(error);
     request.log.error({ code }, 'Request failed');

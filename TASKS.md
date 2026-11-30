@@ -73,6 +73,13 @@ Current milestone: assignment implementation and local verification complete. Th
 - [x] Verify the browser connection and documented SQL.
 - [x] Remove manual credential entry with desktop mode and an automatic development database password; verify existing-volume and fresh-start access.
 
+## 7. Whole-project review
+
+- [x] Review scanner, scheduling, persistence, queries, API, tests, deployment, and docs against the assignment.
+- [x] Reproduce and fix worker failure reporting, one-shot exit status, client error responses, and missing CVE metadata.
+- [x] Exclude scratch tests and update deprecated CI actions.
+- [x] Verify regressions, container behavior, dependency audit, and query performance; record remaining tradeoffs in `docs/REVIEW.md`.
+
 ## Blockers and attempts
 
 - Initial environment lacked Docker/PostgreSQL/Trivy. This was resolved by installation and verified through actual scans, database tests, and Compose startup.
@@ -93,6 +100,8 @@ Current milestone: assignment implementation and local verification complete. Th
 - A real API response is saved in `docs/examples/alpine-cves.json`. Its timestamps, digest, and CVE count are a sample, not a fixed expected result for future scans.
 - pgAdmin 9.19 starts healthy, imports the Echo Scanner connection, and returns all ten images through its Query Tool. Container `psql` lists the four application tables and runs the documented query; the host connection URL also works through the published port.
 - Automatic pgAdmin access works with the existing profile and a separate empty settings volume: no UI login, master-password prompt, or database-password entry. The fresh instance connects and displays live database activity. The existing server was updated through its properties without replacing the volume or other settings.
+
+Review verification: 26 unit tests and 26 PostgreSQL integration tests pass on Node 26, including six new regression cases. Type checks, build, formatting, and Compose validation pass. The rebuilt API serves all five endpoints and returns 400 for malformed JSON. An isolated container connected to `scanner_test` restarted after its lock session was terminated and reacquired the lock. Both test commands ignore a deliberately failing scratch test under `work/`. The npm audit reported zero known vulnerabilities. Performance observations and deferred work are in [the review](docs/REVIEW.md).
 
 ## Scope guardrails
 

@@ -17,6 +17,31 @@ async function start() {
 }
 
 describe('scan persistence in PostgreSQL', () => {
+  it('preserves known CVE text when later package findings or scans omit it', async () => {
+    const first = await start();
+    const base = fixture.findings[0]!;
+    await completeScan(db, first.id, {
+      ...fixture,
+      findings: [
+        { ...base, title: 'Known title', description: 'Known description' },
+        { ...base, packageIdentity: 'second', title: '', description: '' },
+      ],
+    });
+    expect((await db.select().from(cves))[0]).toMatchObject({
+      title: 'Known title',
+      description: 'Known description',
+    });
+    const second = await beginScan(db, first.imageId, 'linux/amd64', 900);
+    await completeScan(db, second.id, {
+      ...fixture,
+      findings: [{ ...base, title: '', description: 'Updated description' }],
+    });
+    expect((await db.select().from(cves))[0]).toMatchObject({
+      title: 'Known title',
+      description: 'Updated description',
+    });
+  });
+
   it('seeds ten images idempotently and makes them immediately due', async () => {
     await seedImages(db);
     expect(await dueImages(db)).toHaveLength(10);
