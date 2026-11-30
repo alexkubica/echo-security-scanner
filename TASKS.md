@@ -143,6 +143,16 @@ Second review verification: 32 unit tests and 42 PostgreSQL integration tests pa
 
 Local cloud-config verification: Node 26 type checking, formatting and 32 unit tests passed. The ARM container build and an isolated Compose startup with fresh volumes passed; all ten images scanned successfully and retained raw reports. All five endpoints, Swagger/OpenAPI, invalid-query handling, and HTTP-to-HTTPS redirection passed through Caddy. HTTPS checks trusted only the test CA explicitly, without changing system trust or disabling certificate validation. Configuration checks confirmed that only proxy ports are published, pgAdmin is excluded, the schedule remains 900 seconds and services have reboot restart policies. PostgreSQL rejected the local-development password. Oracle provisioning, public certificate issuance and VM reboot checks remain pending.
 
+## Third thorough review
+
+- [x] Recheck scanner failure handling and current-result queries against the assignment.
+- [x] Reproduce NUL-byte failures in raw reports and diagnostics; verify that failed attempts are recorded and the other nine images still run.
+- [x] Compare API results with an independent model across four mixed scan histories and retention cleanup: 75 attempts and 1,636 requests passed.
+- [x] Run the full checks, rebuild local containers, and verify the live Postman collection.
+- [x] Record final review conclusions and verification evidence.
+
+Third review verification: 32 unit tests and 45 PostgreSQL integration tests passed (77 total), including all three corrupt-output regressions. Type checking, formatting, build, Compose validation/rebuild, and live checks passed. Newman completed nine requests and seventeen assertions; OpenAPI still documents all five endpoints and all ten images have successful results. The independent mixed-history check passed 1,636 requests before and after retention cleanup. See `docs/REVIEW.md` for the finding and limits.
+
 ## Scope guardrails
 
 Favor reasoning over volume. One API process, one worker, and PostgreSQL are sufficient. Keep retries and scheduling understandable. Record unresolved issues and attempted fixes. Add infrastructure only when a requirement justifies it.

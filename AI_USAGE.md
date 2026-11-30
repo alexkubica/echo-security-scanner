@@ -27,6 +27,8 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 
 - A second review found two gaps left by the first pass: worker persistence errors included Drizzle SQL/parameters, and connection-pool exhaustion and connection loss returned HTTP 500. New tests reproduced both before the fixes; shared error classification now keeps query values out of failure status/logs and maps pool timeouts and connection loss to 503.
 
+- A third review reproduced a failure in failure handling itself: a malformed report or diagnostic containing NUL could make PostgreSQL reject the failed-attempt transaction and stop the batch. Codex added three regression cases, made the omission of unstoreable reports explicit, and checked query results against an independent in-memory model across mixed histories and retention cleanup. These are synthetic fault scenarios, not a claim that normal Trivy output contains NUL bytes.
+
 ## Verification performed
 
 - Node 26: type checking, formatting, build, 26 unit tests, and 26 PostgreSQL integration tests passed after the code review.
@@ -41,6 +43,8 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Follow-up verification passed: 30 unit and 39 PostgreSQL integration tests, type checks, formatting, build, the new migration, and a rebuilt Compose stack. All ten live scans retained raw reports. Swagger was exercised in the browser for filtered pagination; the Postman collection passed nine requests and 17 assertions using a live CVE. The dependency audit remained clear.
 
 - Second-review verification: 32 unit and 42 PostgreSQL integration tests passed; type checking, formatting, build, Compose validation/rebuild, and the populated Postman run passed. An empty-database Postman run confirmed the reverse-lookup skip. New failure tests were run before fixes, then rerun after them.
+
+- Third-review verification: 32 unit and 45 PostgreSQL integration tests passed, alongside type checks, formatting, build and a rebuilt local Compose stack. The live Postman collection passed nine requests and seventeen assertions. An independent mixed-history script checked 1,636 API responses, including results after retention cleanup.
 
 ## Limits
 

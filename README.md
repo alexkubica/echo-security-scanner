@@ -116,7 +116,7 @@ docker compose exec -T db psql -U scanner -d scanner -At \
   -c "SELECT content FROM scan_reports WHERE scan_id = '$SCAN_ID'::uuid" > work/trivy-report.json
 ```
 
-Reports are retained for successful scans and failures that produced a readable output file, including malformed JSON. Reports larger than 25 MiB fail the scan and are not stored; temporary output is removed. Existing attempts are not backfilled. Raw reports are not included in API responses.
+Reports are retained for successful scans and failures that produced a readable output file, including malformed JSON. Reports larger than 25 MiB fail the scan and are not stored; temporary output is removed. Corrupt reports containing NUL bytes cannot be stored in PostgreSQL text columns, so they are omitted with an explicit reason in the failed attempt. NUL bytes in diagnostics are shown as `[NUL]`. Existing attempts are not backfilled. Raw reports are not included in API responses.
 
 The worker prunes history on startup and after a scan cycle: keep the newest `SCAN_HISTORY_LIMIT` completed attempts **per image** (default 10), plus its latest successful scan if older, and all running work. Related findings/reports and unreferenced CVE metadata are removed together. Export a report before it falls outside this window if you need it for the interview.
 

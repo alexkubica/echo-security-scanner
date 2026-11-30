@@ -64,3 +64,17 @@ No other assignment-blocking issue was identified in this pass. The existing ind
 The documented limits remain intentional: local access without authentication, no worker-freshness guarantee from `/health`, no stable snapshot across separate page requests, and a raw-report size check after Trivy finishes writing its temporary output. This review does not claim production readiness or exhaustive fault/load coverage.
 
 Verification after fixes: type checking, formatting, build, 32 unit tests, and 42 PostgreSQL integration tests passed. The rebuilt Compose stack is healthy, the live Postman collection passed nine requests and seventeen assertions, and the OpenAPI document still describes all five endpoints. All ten images retain successful results. Dependency audit found zero known vulnerabilities.
+
+## Third thorough pass — 2026-11-30
+
+Focused on malformed scanner output, transaction failure paths, scheduling, and consistency between the API and retained scan history. No new infrastructure or schema changes are needed.
+
+### Finding fixed
+
+**P2 — corrupt output could prevent recording a failed scan.** PostgreSQL text columns reject NUL bytes. If a malformed report or scanner diagnostic contained one, the transaction recording failure also failed, leaving the attempt running and stopping the remaining images in the batch. Three regression cases reproduced this with NUL in the report, diagnostic, or both. Failure recording now replaces diagnostic NUL bytes with `[NUL]`, omits reports that cannot be stored, and puts the omission reason in the attempt error. All other due images continue. Ordinary malformed text reports remain retained unchanged.
+
+### Independent query check
+
+A temporary verification script populated a dedicated test database with four deterministic mixed histories totaling 75 attempts. It compared API responses with an independent in-memory model: never-scanned images, clean scans, failed rescans, running attempts, historical-only CVEs, multiple package occurrences, all severity levels, filtered pages and offsets beyond the end, and reverse lookups. After retaining just one completed attempt per image plus the latest successful scan and running work, every saved API response remained identical. All 1,636 requests passed. This is broader scenario coverage, not an exhaustive concurrency or load test.
+
+Verification after the fix: type checking, formatting, build, 32 unit tests, and 45 PostgreSQL integration tests passed (77 total). The rebuilt local Compose stack is running with healthy API/database/pgAdmin services. The live Postman collection passed all nine requests and seventeen assertions, OpenAPI documents all five routes, and all ten images retain successful results. No further assignment-blocking issue was found in this pass. The previously documented operating limits remain.

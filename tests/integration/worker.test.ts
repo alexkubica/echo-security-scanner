@@ -207,6 +207,43 @@ describe('scheduled scan cycle', () => {
     }
   });
 
+  it.each(['report', 'diagnostic', 'both'])(
+    'continues after NUL bytes in scanner %s',
+    async (location) => {
+      const nul = String.fromCharCode(0);
+      const rawReport = location === 'diagnostic' ? '{oops' : '{' + nul;
+      const message =
+        location === 'report' ? 'Invalid JSON' : 'Invalid JSON: ' + nul;
+      const scanner = async (reference: string) => {
+        if (reference === 'nginx:1.19') throw new ScanError(message, rawReport);
+        return fixture;
+      };
+      expect(
+        await runCycle(
+          db,
+          config,
+          logger,
+          new AbortController().signal,
+          scanner,
+        ),
+      ).toEqual({ succeeded: 9, failed: 1 });
+      const attempts = await db.select().from(scanRuns);
+      const failure = attempts.find((attempt) => attempt.status === 'failed');
+      expect(attempts).toHaveLength(10);
+      expect(failure?.error).not.toContain(nul);
+      const reports = await db.select().from(scanReports);
+      if (location === 'diagnostic') {
+        expect(failure?.error).toBe('Invalid JSON: [NUL]');
+        expect(reports).toEqual([{ scanId: failure!.id, content: rawReport }]);
+      } else {
+        expect(failure?.error).toContain(
+          'Raw report not retained: contains NUL bytes.',
+        );
+        expect(reports).toHaveLength(0);
+      }
+    },
+  );
+
   it('records cancellation and stops starting new images after shutdown', async () => {
     const controller = new AbortController();
     const scanner = vi.fn(async () => {

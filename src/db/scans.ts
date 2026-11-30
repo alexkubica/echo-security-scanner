@@ -106,17 +106,24 @@ export async function failScan(
   error: string,
   rawReport?: string,
 ) {
+  // PostgreSQL text rejects NUL. Corrupt output must not prevent recording failure.
+  const nul = String.fromCharCode(0);
+  const omitReport = rawReport?.includes(nul) ?? false;
+  const reason = error.replaceAll(nul, '[NUL]');
+  const message = omitReport
+    ? `Raw report not retained: contains NUL bytes. ${reason}`
+    : reason;
   await db.transaction(async (tx) => {
     const changed = await tx
       .update(scanRuns)
       .set({
         status: 'failed',
         finishedAt: new Date(),
-        error: error.slice(0, 2000),
+        error: message.slice(0, 2000),
       })
       .where(and(eq(scanRuns.id, scanId), eq(scanRuns.status, 'running')))
       .returning({ id: scanRuns.id });
-    if (changed.length && rawReport !== undefined)
+    if (changed.length && rawReport !== undefined && !omitReport)
       await tx.insert(scanReports).values({ scanId, content: rawReport });
   });
 }
