@@ -2,7 +2,6 @@ node_modules/
 dist/
 coverage/
 .env
-.env.cloud
 *.log
 .DS_Store
 work/

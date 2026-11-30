@@ -102,8 +102,7 @@ Current milestone: assignment implementation and local verification complete. Th
 
 ## Blockers and attempts
 
-- Oracle deployment is blocked: account signup was rejected after the user completed verification. No VM was provisioned. The cloud Compose configuration passed local ARM verification and CI; alternative free hosting is being evaluated. Do not mark the public deployment complete.
-
+- Hosting was canceled at the user's request after Oracle signup failed. Deployment configuration and temporary test resources were removed; no cloud resources were created.
 - Initial environment lacked Docker/PostgreSQL/Trivy. This was resolved by installation and verified through actual scans, database tests, and Compose startup.
 - Resolved: Docker 29.9.3 and Trivy 0.76.2 are now available. PostgreSQL 17 runs through Compose.
 - Dependency audit found a vulnerable legacy esbuild dependency under Drizzle Kit. Added a scoped override to esbuild 0.25.12; audit now reports zero vulnerabilities. Verified sample PostgreSQL migration generation without connecting to a database.
@@ -130,18 +129,6 @@ Follow-up verification: 30 unit tests and 39 PostgreSQL integration tests pass o
 Implementation commit `9ab9f09` is pushed to `main`; [its GitHub Actions run](https://github.com/alexkubica/echo-security-scanner/actions/runs/46405884237) passed all checks, build, and PostgreSQL integration tests.
 
 Second review verification: 32 unit tests and 42 PostgreSQL integration tests passed (74 total), alongside type checking, formatting, build, and Compose validation. Three regression scenarios failed before their fixes and passed afterward: SQL/parameter exposure on persistence failure, pool exhaustion, and connection loss during startup. The rebuilt API passed all nine Postman requests and seventeen assertions; the empty-database run passed eight requests/fifteen assertions and skipped reverse lookup correctly. All five OpenAPI routes remain documented and all ten images have successful scans. Dependency audit: zero known vulnerabilities. See the second-pass findings in `docs/REVIEW.md`.
-
-## 10. Optional Oracle cloud demo
-
-- [x] Verify the current Always Free limits and document VM, networking, setup, updates and backups.
-- [x] Add a cloud Compose override with HTTPS, a required database password, private database access, bounded logs and reboot restart policies.
-- [x] Verify the cloud configuration locally on ARM with separate volumes and real scans.
-- [ ] Complete Oracle signup, create an Always Free VM, and configure SSH/HTTP/HTTPS access.
-- [ ] Deploy and verify public HTTPS, all five API endpoints and all ten scans.
-- [ ] Verify a later scheduled scan and recovery after a VM reboot.
-- [ ] Record the public demo URL and deployment evidence.
-
-Local cloud-config verification: Node 26 type checking, formatting and 32 unit tests passed. The ARM container build and an isolated Compose startup with fresh volumes passed; all ten images scanned successfully and retained raw reports. All five endpoints, Swagger/OpenAPI, invalid-query handling, and HTTP-to-HTTPS redirection passed through Caddy. HTTPS checks trusted only the test CA explicitly, without changing system trust or disabling certificate validation. Configuration checks confirmed that only proxy ports are published, pgAdmin is excluded, the schedule remains 900 seconds and services have reboot restart policies. PostgreSQL rejected the local-development password. Oracle provisioning, public certificate issuance and VM reboot checks remain pending.
 
 ## Third thorough review
 

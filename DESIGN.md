@@ -43,7 +43,7 @@ Decision: one worker manages the fixed image list and 15-minute schedule. Bound 
 
 Alternatives: an in-process API scheduler, a broker, or Temporal. Separate processes isolate scanning while a single worker keeps scheduling explainable.
 
-Consequences: a PostgreSQL session advisory lock enforces a single worker before interrupted-run recovery. Horizontal worker scaling would require revisiting claims, leases, and scheduling. Defer brokers, workflow engines, and analytical databases.
+Consequences: a PostgreSQL session advisory lock enforces a single worker before interrupted-run recovery. Horizontal worker scaling would require revisiting claims, leases, and scheduling. Defer brokers, workflow engines, analytical databases, and cloud deployment.
 
 ### 3. Latest successful snapshot
 
@@ -66,10 +66,6 @@ Decision: retain the newest ten completed attempts per image by default, plus it
 Decision: set a configurable 30-second PostgreSQL statement timeout, a lock wait capped at five seconds, and a client fallback five seconds after the statement deadline. Connections retain their five-second timeout. This bounds individual queries, not total multi-statement transaction duration. Known database timeouts, including waiting for an available pooled connection, return `503`. Drizzle query errors are reduced to a safe message and error code before worker status/logging; their SQL and bound parameters are never used as the failure message.
 
 Existing indexes already cover the measured access paths; no extra indexes, caches, brokers, or infrastructure are justified by the current workload.
-
-### 5. Optional cloud demo on one VM
-
-At the user's request, provide an Oracle Always Free deployment using the same Docker images and database schema. A Compose override adds Caddy for HTTPS, a required generated database password, bounded container logs and reboot restart policies. Only ports 80/443 are published; pgAdmin is excluded from default cloud startup. PostgreSQL stays on the VM, with manual dumps for backup. This keeps the assignment's architecture and 15-minute scan schedule intact. VM availability, idle reclamation, backups and OS maintenance are explicit tradeoffs. See [the deployment guide](docs/ORACLE.md); cloud verification is tracked separately in `TASKS.md`.
 
 ## Data semantics to preserve
 

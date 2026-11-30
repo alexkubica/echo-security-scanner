@@ -48,8 +48,4 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 
 ## Limits
 
-Codex also prepared an optional Oracle Always Free deployment at the user's request: checking current provider limits, adding a Compose override and HTTPS proxy, and writing setup/backup instructions. Account creation and card verification remain user actions. Local and cloud verification are recorded separately in `TASKS.md`; preparing configuration does not establish a live deployment.
-
-The cloud configuration was exercised locally on ARM with isolated volumes, all ten real scans, HTTPS certificate verification, all five API endpoints and database-password rejection. Oracle rejected account signup, so no public deployment was created; alternative hosting is being evaluated.
-
 Deterministic failure tests use fixtures or a fake scanner executable. Live CVE counts vary as image tags and vulnerability databases change. Several assigned images are end-of-life and produce Trivy coverage warnings. The implementation deliberately has one worker and no production deployment, API authentication, or long-term archival storage. pgAdmin uses automatic desktop login and development credentials; its web port stays bound to localhost.

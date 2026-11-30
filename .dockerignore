@@ -1,6 +1,5 @@
 .git
 .env
-.env.cloud
 node_modules
 dist
 coverage
