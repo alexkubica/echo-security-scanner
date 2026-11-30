@@ -2,14 +2,14 @@
 
 Keep this checklist current. A checked item means implemented and verified, not merely planned.
 
-Current milestone: the native scan-to-API flow works for all ten images. Next: Node.js 26, complete Compose setup, and fresh-clone verification.
+Current milestone: Node.js 26 and the Compose stack are working. Final fresh-clone verification and documentation review are in progress.
 
 ## Definition of done
 
 - [x] Working scanner, API, and database with clear module boundaries.
-- [ ] README includes prerequisites, local setup, run, and test commands.
-- [ ] Every required API endpoint is documented with example requests.
-- [ ] Database schema is described and diagrammed.
+- [x] README includes prerequisites, local setup, run, and test commands.
+- [x] Every required API endpoint is documented with example requests.
+- [x] Database schema is described and diagrammed.
 - [ ] Fresh-clone instructions are exercised and limitations are recorded.
 - [ ] Interview walkthrough explains the data flow, decisions, and failure behavior.
 
@@ -23,7 +23,7 @@ Current milestone: the native scan-to-API flow works for all ten images. Next: N
 - [x] Validate startup configuration without exposing connection credentials in errors.
 - [x] Add a GitHub Actions workflow for checks and build.
 - [x] Verify the first GitHub Actions run.
-- [ ] Upgrade the project to Node.js 26 LTS after the first working flow; verify tests, build, and containers on Node 26.
+- [x] Upgrade the project to Node.js 26 LTS after the first working flow; verify tests, build, and containers on Node 26.
 - [x] Provide separate API and worker entry points with validated configuration.
 - [x] Draft the API contract with example requests, schema diagram, and interview walkthrough; clearly label them as proposed.
 
@@ -61,7 +61,7 @@ Current milestone: the native scan-to-API flow works for all ten images. Next: N
 - [x] Test all API endpoints and severity validation.
 - [x] Test scheduling, overlap prevention, and failure isolation.
 - [x] Run a real Trivy-to-database-to-API smoke test.
-- [ ] Add Compose services, migration startup, health checks, and volumes.
+- [x] Add Compose services, migration startup, health checks, and volumes.
 - [ ] Run the documented Compose workflow from a clean state.
 - [ ] Complete README, schema diagram, example requests, and walkthrough.
 - [ ] Review code for readability; run checks; commit and push to `main`.
@@ -76,7 +76,8 @@ Current milestone: the native scan-to-API flow works for all ten images. Next: N
 
 - Local `npm run check`: type check, formatting check, and 26 configuration/parser/subprocess tests passed.
 - Local `npm run build`: passed.
-- Schema migration and idempotent image seeding passed against PostgreSQL 17; 18 database/API/worker integration tests passed.
+- Schema migration and idempotent image seeding passed against PostgreSQL 17; 20 database/API/worker integration tests passed on Node 26.13.1, including database-unavailability and second-worker rejection.
+- Node 26.13.1 builds and runs in Compose with Trivy 0.76.2. API health and runtime versions verified.
 - All ten real images scanned successfully. Live HTTP checks passed for all five endpoints, including reverse CVE lookup and severity filtering.
 - A real `alpine:3.12` scan succeeded. Trivy warned about end-of-life coverage; a reduced report is committed as a fixture.
 - Foundation CI passed on GitHub Actions: https://github.com/alexkubica/echo-security-scanner/actions/runs/46384907803.

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/api/app.js';
+import { connectDatabase } from '../../src/db/client.js';
 import { beginScan, completeScan, failScan } from '../../src/db/scans.js';
 import { images } from '../../src/db/schema.js';
 import { db, fixture } from './database.js';
@@ -22,6 +23,19 @@ async function scan(name = 'nginx', result = fixture) {
 }
 
 describe('REST API with PostgreSQL', () => {
+  it('returns 503 when the database is unavailable', async () => {
+    const unavailable = connectDatabase(
+      'postgresql://scanner:scanner@127.0.0.1:1/scanner_test',
+    );
+    const offlineApp = createApp(unavailable.db, 'silent');
+    try {
+      expect((await offlineApp.inject('/health')).statusCode).toBe(503);
+      expect((await offlineApp.inject('/api/images')).statusCode).toBe(503);
+    } finally {
+      await offlineApp.close();
+      await unavailable.pool.end();
+    }
+  });
   it('reports health and unknown counts before the first scan', async () => {
     expect((await app.inject('/health')).json()).toEqual({
       status: 'ok',

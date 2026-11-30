@@ -5,6 +5,11 @@ import { createApp } from './app.js';
 const config = loadConfig();
 const { db, pool } = connectDatabase(config.databaseUrl);
 const app = createApp(db, config.logLevel);
+pool.on('error', () => {
+  app.log.error(
+    'An idle database connection failed; new requests will reconnect',
+  );
+});
 app.addHook('onClose', async () => {
   await pool.end();
 });

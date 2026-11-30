@@ -29,6 +29,12 @@ Codex implemented the Drizzle schema/migration, scan lifecycle, Trivy subprocess
 
 The user requested a later Node.js 26 LTS upgrade; it is tracked explicitly in `TASKS.md`.
 
+The upgrade is now implemented in package engines, `.nvmrc`, Node type definitions, Docker, and CI. Local verification used an official Node 26.13.1 binary checked against Node's published SHA-256 checksum. The system-wide Node installation was not changed.
+
 ## Working flow
 
 Codex implemented the SQL query layer, five API endpoints, and single-worker scheduling loop. The initial query code used an incorrect Drizzle transaction option (`readOnly`); the type check caught it and it was corrected to `accessMode: 'read only'`. Twenty-six unit tests and 18 PostgreSQL integration tests passed, followed by real scans of all ten assigned images and live checks of all five endpoints. Subprocess tests use a fake executable for deterministic timeout, cancellation, and malformed-output cases.
+
+## Container delivery
+
+Codex prepared the Node 26 multi-stage image and Compose services with automatic migrations, health checks, non-root runtime, and persistent database/cache volumes. The complete local suite now has 26 unit tests and 20 PostgreSQL integration tests; all passed on Node 26.13.1. The running Compose API reports healthy with Node 26.13.1 and Trivy 0.76.2. Fresh-clone verification is tracked separately.

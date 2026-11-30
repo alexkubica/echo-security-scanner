@@ -5,7 +5,7 @@
   "description": "My solution to Echo's Container Security Scanner home assignment.",
   "type": "module",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=26 <27"
   },
   "scripts": {
     "dev:api": "node --env-file-if-exists=.env --import tsx --watch src/api/main.ts",
@@ -36,7 +36,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
+    "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "drizzle-kit": "0.31.11",
     "prettier": "3.10.1",

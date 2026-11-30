@@ -1,3 +1,14 @@
+x-app: &app
+  build: .
+  image: echo-security-scanner:local
+  init: true
+  environment:
+    DATABASE_URL: postgresql://scanner:scanner@db:5432/scanner
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    SCAN_INTERVAL_SECONDS: ${SCAN_INTERVAL_SECONDS:-900}
+    SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-300}
+    SCAN_PLATFORM: ${SCAN_PLATFORM:-linux/amd64}
+
 services:
   db:
     image: postgres:17-alpine
@@ -15,5 +26,46 @@ services:
       timeout: 3s
       retries: 30
 
+  migrate:
+    <<: *app
+    command: ['node', 'dist/db/migrate.js']
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - '127.0.0.1:${PORT:-3000}:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    <<: *app
+    command: ['node', 'dist/worker/main.js']
+    stop_grace_period: 10s
+    volumes:
+      - trivy-cache:/home/node/.cache/trivy
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   postgres-data:
+  trivy-cache:

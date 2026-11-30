@@ -1,6 +1,6 @@
 # Design
 
-Status: implemented architecture; final container verification and Node.js 26 upgrade are pending.
+Status: implemented and tested on Node.js 26 and PostgreSQL 17. See `TASKS.md` for verification evidence.
 
 ## Scope
 
@@ -26,7 +26,7 @@ flowchart LR
 
 Context: the exercise combines a small REST API, relational queries, and an external scanner.
 
-Decision: use strict TypeScript, Fastify schemas, PostgreSQL transactions, and Drizzle with committed SQL migrations. Use supported Node.js 24 LTS, which is already available locally.
+Decision: use strict TypeScript, Fastify request schemas, PostgreSQL transactions, and Drizzle with committed SQL migrations. Target Node.js 26 LTS for native development, containers, and CI.
 
 Alternatives: SQLite would simplify setup; a larger framework would provide more conventions. PostgreSQL fits the query patterns and makes transaction behavior explicit without a large framework.
 

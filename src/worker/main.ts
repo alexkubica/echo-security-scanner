@@ -9,6 +9,7 @@ const config = loadConfig();
 const logger = pino({ level: config.logLevel });
 const { db, pool } = connectDatabase(config.databaseUrl);
 const controller = new AbortController();
+pool.on('error', () => controller.abort());
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => controller.abort());
 
