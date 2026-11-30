@@ -120,6 +120,10 @@ Reports are retained for successful scans and failures that produced a readable 
 
 The worker prunes history on startup and after a scan cycle: keep the newest `SCAN_HISTORY_LIMIT` completed attempts **per image** (default 10), plus its latest successful scan if older, and all running work. Related findings/reports and unreferenced CVE metadata are removed together. Export a report before it falls outside this window if you need it for the interview.
 
+## Cloud demo
+
+For an independent cloud demo, see [Oracle Free Tier deployment](docs/ORACLE.md). The optional cloud Compose override adds HTTPS and restart policies, requires a separate database password, and leaves the database and pgAdmin unpublished.
+
 ## Native development
 
 From the repository directory:
