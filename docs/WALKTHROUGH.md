@@ -1,6 +1,6 @@
 # Interview walkthrough
 
-Status: demonstration plan. Run it against the completed implementation before submission and record any unresolved issues in `TASKS.md`.
+The local walkthrough was exercised against a fresh checkout on Node 26 with PostgreSQL 17 and Trivy 0.76.2. All ten images scanned and all five endpoints were checked. Use this outline to explain the implementation in the interview.
 
 ## 1. Start from the requirements
 
@@ -22,6 +22,8 @@ Use the diagram in `DESIGN.md`. Explain why CVE identity and a package finding a
 - Pick an actual CVE from the output and retrieve its affected images and packages.
 - Demonstrate a severity filter.
 
+Use the commands in [README.md](../README.md). `GET /api/images/alpine/3.12/cves` provides a compact example; [the captured response](examples/alpine-cves.json) shows the exact fields. Select a CVE from the live results for reverse lookup rather than relying on a fixed sample ID.
+
 ## 5. Show failure behavior
 
 Use deterministic tests for destructive or unreliable cases; keep the normal configuration intact.
@@ -31,6 +33,13 @@ Use deterministic tests for destructive or unreliable cases; keep the normal con
 - Another image continues scanning after one image fails.
 - A persistence failure rolls back the new snapshot.
 - An interrupted run is recovered after restart.
+
+These cases are covered in the PostgreSQL integration suite. After creating the test database as described in the README, a focused demonstration is:
+
+```sh
+TEST_DATABASE_URL=postgresql://scanner:scanner@localhost:5432/scanner_test \
+  npm run test:integration -- -t 'retains a failed rescan|rolls back|recovers interrupted'
+```
 
 ## 6. Explain tradeoffs
 

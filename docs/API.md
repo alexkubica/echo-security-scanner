@@ -49,7 +49,7 @@ curl --fail-with-body 'http://localhost:3000/api/cves?severity=CRITICAL'
 Return the CVE and affected images, each with its current package findings and successful scan timestamp. Choose a CVE ID from `/api/cves`; the example below may return `404` if it is not present in the scanned images.
 
 ```sh
-curl --fail-with-body http://localhost:3000/api/cves/CVE-2021-44228/images
+curl --fail-with-body http://localhost:3000/api/cves/CVE-2022-37434/images
 ```
 
 ## `GET /health`
@@ -68,4 +68,17 @@ curl --include http://localhost:3000/health
 - A CVE observed as both HIGH and LOW has effective severity HIGH; filtering HIGH returns it, filtering LOW does not, and package-level severities remain visible.
 - A valid filter with no matches returns an empty list; an invalid filter returns `400`.
 - Before the first successful scan, counts are unknown (`null`), not zero.
-- Example responses will be captured from the final Compose verification before delivery.
+
+## Verified response example
+
+[alpine-cves.json](examples/alpine-cves.json) is a complete response from `GET /api/images/alpine/3.12/cves`, captured during the fresh-checkout Compose verification on 2026-11-30. It shows scan metadata, effective CVE severity, and package-specific findings. IDs, timestamps, digests, and results can change between scans.
+
+The list endpoints return `{ "images": [...] }` and `{ "cves": [...] }`. Reverse lookup returns `{ "cve": {...}, "images": [...] }`. Errors return `{ "error": "..." }`; health uses the following bodies:
+
+```json
+{ "status": "ok", "database": "up" }
+```
+
+```json
+{ "status": "unavailable", "database": "down" }
+```

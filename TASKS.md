@@ -2,7 +2,7 @@
 
 Keep this checklist current. A checked item means implemented and verified, not merely planned.
 
-Current milestone: Node.js 26 and the Compose stack are working. Final fresh-clone verification and documentation review are in progress.
+Current milestone: assignment implementation and local verification complete. The main Compose stack is available locally; review the walkthrough before the interview.
 
 ## Definition of done
 
@@ -10,8 +10,8 @@ Current milestone: Node.js 26 and the Compose stack are working. Final fresh-clo
 - [x] README includes prerequisites, local setup, run, and test commands.
 - [x] Every required API endpoint is documented with example requests.
 - [x] Database schema is described and diagrammed.
-- [ ] Fresh-clone instructions are exercised and limitations are recorded.
-- [ ] Interview walkthrough explains the data flow, decisions, and failure behavior.
+- [x] Fresh-clone instructions are exercised and limitations are recorded.
+- [x] Interview walkthrough explains the data flow, decisions, and failure behavior.
 
 ## 1. Planning and foundation
 
@@ -62,13 +62,13 @@ Current milestone: Node.js 26 and the Compose stack are working. Final fresh-clo
 - [x] Test scheduling, overlap prevention, and failure isolation.
 - [x] Run a real Trivy-to-database-to-API smoke test.
 - [x] Add Compose services, migration startup, health checks, and volumes.
-- [ ] Run the documented Compose workflow from a clean state.
-- [ ] Complete README, schema diagram, example requests, and walkthrough.
-- [ ] Review code for readability; run checks; commit and push to `main`.
+- [x] Run the documented Compose workflow from a clean state.
+- [x] Complete README, schema diagram, example requests, and walkthrough.
+- [x] Review code for readability; run checks; commit and push to `main`.
 
 ## Blockers and attempts
 
-- Initial environment inspection: Node.js 24 is available; Docker, PostgreSQL, and Trivy are not on PATH. Verify through available local tooling where practical. A Compose file alone does not prove the Docker workflow works.
+- Initial environment lacked Docker/PostgreSQL/Trivy. This was resolved by installation and verified through actual scans, database tests, and Compose startup.
 - Resolved: Docker 29.9.3 and Trivy 0.76.2 are now available. PostgreSQL 17 runs through Compose.
 - Dependency audit found a vulnerable legacy esbuild dependency under Drizzle Kit. Added a scoped override to esbuild 0.25.12; audit now reports zero vulnerabilities. Verified sample PostgreSQL migration generation without connecting to a database.
 
@@ -81,6 +81,9 @@ Current milestone: Node.js 26 and the Compose stack are working. Final fresh-clo
 - All ten real images scanned successfully. Live HTTP checks passed for all five endpoints, including reverse CVE lookup and severity filtering.
 - A real `alpine:3.12` scan succeeded. Trivy warned about end-of-life coverage; a reduced report is committed as a fixture.
 - Foundation CI passed on GitHub Actions: https://github.com/alexkubica/echo-security-scanner/actions/runs/46384907803.
+- Node 26 CI passed: https://github.com/alexkubica/echo-security-scanner/actions/runs/46387986335.
+- Fresh remote checkout of `c847667`: `npm ci`, checks, and build passed. Compose started with separate empty PostgreSQL/Trivy volumes; all ten scans and all five API routes passed. Migration/seeding rerun was idempotent.
+- A real API response is saved in `docs/examples/alpine-cves.json`. Its timestamps, digest, and CVE count are a sample, not a fixed expected result for future scans.
 
 ## Scope guardrails
 
