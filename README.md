@@ -20,7 +20,7 @@ curl --fail-with-body http://localhost:3000/health
 docker compose logs -f worker
 ```
 
-Compose starts PostgreSQL, applies migrations, seeds the ten images, then starts the API and worker. The worker includes Trivy and runs without a Docker socket. PostgreSQL data and the Trivy cache use named volumes.
+Compose starts PostgreSQL, applies migrations, seeds the ten images, then starts the API and worker. It also starts pgAdmin for browsing the database at `http://localhost:5050`. The worker includes Trivy and runs without a Docker socket. PostgreSQL data, the Trivy cache, and pgAdmin settings use named volumes.
 
 The API is at `http://localhost:3000`. The first scans can take several minutes while Trivy downloads vulnerability databases and images. `/health` reports API/database readiness; use `/api/images` or worker logs for scan progress. Counts are `null` until an image has a successful scan.
 
@@ -28,7 +28,76 @@ The API is at `http://localhost:3000`. The first scans can take several minutes 
 docker compose down # stop services and retain data/cache
 ```
 
-To intentionally reset all local scan data and cache, run `docker compose down --volumes` before starting again. To use different host ports, set `PORT` and `DB_PORT`, for example `PORT=3001 DB_PORT=5433 docker compose up -d --wait`.
+To intentionally reset all local scan data, cache, and pgAdmin settings, run `docker compose down --volumes` before starting again. To use different host ports, set `PORT` and `DB_PORT`, for example `PORT=3001 DB_PORT=5433 docker compose up -d --wait`.
+
+## Connect to the database
+
+### Browser: pgAdmin
+
+The full Compose startup includes pgAdmin. To start just the database and UI, run:
+
+```sh
+docker compose up -d --wait db pgadmin
+```
+
+Open [pgAdmin](http://localhost:5050) and sign in with:
+
+| Setting          | Default             |
+| ---------------- | ------------------- |
+| Email            | `admin@example.com` |
+| pgAdmin password | `scanner`           |
+
+Expand **Local development → Echo Scanner** in the object explorer. Enter the **database password `scanner`** when prompted; you can save it for later connections. The server address, database, and username are preconfigured.
+
+Browse **Databases → scanner → Schemas → public → Tables** to find `images`, `scan_runs`, `cves`, and `findings`. Right-click a table and select **View/Edit Data → First 100 Rows**, or open **Query Tool** on the `scanner` database and run:
+
+```sql
+SELECT name, tag, next_scan_at
+FROM images
+ORDER BY name, tag;
+```
+
+If you start only `db` and `pgadmin` on a fresh checkout, apply the schema and seed images with `docker compose run --rm migrate` before browsing tables.
+
+`PGADMIN_PORT`, `PGADMIN_EMAIL`, and `PGADMIN_PASSWORD` can be overridden in `.env`; the email and password initialize the account on the first start. Subsequent account changes are made inside pgAdmin because its settings persist in `pgadmin-data`. The default server definition is also imported on first start. These are local development credentials, and both pgAdmin and PostgreSQL are published only on the loopback interface.
+
+### Terminal: psql
+
+Use the client already installed in the database container:
+
+```sh
+docker compose exec db psql -U scanner -d scanner
+```
+
+Useful commands inside `psql`:
+
+```sql
+\dt
+\d scan_runs
+SELECT name, tag, next_scan_at FROM images ORDER BY name, tag;
+\q
+```
+
+If `psql` is installed on your computer, connect through the published port:
+
+```sh
+psql 'postgresql://scanner:scanner@127.0.0.1:5432/scanner?sslmode=disable'
+```
+
+### Other database clients
+
+Use these settings for a PostgreSQL connection from your computer:
+
+| Setting  | Value                                   |
+| -------- | --------------------------------------- |
+| Host     | `127.0.0.1`                             |
+| Port     | `5432`, or the configured `DB_PORT`     |
+| Database | `scanner`                               |
+| Username | `scanner`                               |
+| Password | `scanner`                               |
+| SSL mode | Disable for this local Compose database |
+
+Inside Compose, the hostname is `db` and the port is always `5432`; this is what the bundled pgAdmin uses. The integration test database is `scanner_test` after you create it using the test setup below.
 
 ## Native development
 
@@ -107,7 +176,7 @@ Choose a CVE returned by `/api/cves` for reverse lookup; examples can disappear 
 - A failed image does not stop the batch. Inspect `latestAttempt` in `/api/images` and `docker compose logs worker`; previous successful results remain available.
 - Initial downloads, registry limits, and network failures can delay scans. Failed scans retry at the next scheduled interval; scans run sequentially to avoid cache contention.
 - Several assigned images are end-of-life. Trivy logs coverage warnings; zero reported CVEs is not proof of a secure image.
-- This local exercise has no authentication, distributed queue, historical-results API, or retention automation. Scan history accumulates.
+- The scanner API has no authentication, distributed queue, historical-results API, or retention automation. Scan history accumulates. pgAdmin has its own local login.
 - If a port is occupied, choose another host port as shown above. Native database URLs must match the selected database host port.
 
 ## Documentation and workflow

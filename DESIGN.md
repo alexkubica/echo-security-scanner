@@ -10,10 +10,13 @@ Scan the ten assigned images every 15 minutes and expose their latest successful
 
 One TypeScript codebase has an API entry point and a worker entry point. Both use PostgreSQL. The worker invokes Trivy as a subprocess and validates its JSON report. Routes do not invoke scans.
 
+Compose also provides pgAdmin for local database inspection, with a preconfigured connection and persistent settings. Its web port is published on loopback only.
+
 ```mermaid
 flowchart LR
     Client --> API[Fastify API]
     API --> DB[(PostgreSQL)]
+    Admin[pgAdmin local UI] --> DB
     Worker[Scheduled worker] --> Trivy[Trivy CLI]
     Trivy --> Registry[Container registry]
     Trivy -->|JSON report| Worker

@@ -66,6 +66,12 @@ Current milestone: assignment implementation and local verification complete. Th
 - [x] Complete README, schema diagram, example requests, and walkthrough.
 - [x] Review code for readability; run checks; commit and push to `main`.
 
+## 6. Database access follow-up
+
+- [x] Add a local pgAdmin service with a preconfigured database connection and persistent settings.
+- [x] Document pgAdmin login, psql commands, GUI connection details, and custom ports.
+- [x] Verify the browser connection and documented SQL.
+
 ## Blockers and attempts
 
 - Initial environment lacked Docker/PostgreSQL/Trivy. This was resolved by installation and verified through actual scans, database tests, and Compose startup.
@@ -84,6 +90,7 @@ Current milestone: assignment implementation and local verification complete. Th
 - Node 26 CI passed: https://github.com/alexkubica/echo-security-scanner/actions/runs/46387986335.
 - Fresh remote checkout of `c847667`: `npm ci`, checks, and build passed. Compose started with separate empty PostgreSQL/Trivy volumes; all ten scans and all five API routes passed. Migration/seeding rerun was idempotent.
 - A real API response is saved in `docs/examples/alpine-cves.json`. Its timestamps, digest, and CVE count are a sample, not a fixed expected result for future scans.
+- pgAdmin 9.19 starts healthy, imports the Echo Scanner connection, and returns all ten images through its Query Tool. Container `psql` lists the four application tables and runs the documented query; the host connection URL also works through the published port.
 
 ## Scope guardrails
 

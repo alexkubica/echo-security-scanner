@@ -8,6 +8,7 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Identifying latest-successful-scan semantics, CVEs versus package findings, contextual severity, and unknown-versus-zero counts early.
 - Inspecting a real Trivy report before selecting package identity fields and producing a small deterministic fixture.
 - Implementing the database lifecycle, query layer, API, worker, and Compose setup, then checking them across actual process and database boundaries.
+- Adding local pgAdmin access and database connection instructions, then verifying login, the preconfigured server, and the sample SQL through the browser.
 
 ## Where correction was needed
 
@@ -16,6 +17,7 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - An initial Drizzle transaction option used `readOnly`; type checking caught the mistake and it was corrected to `accessMode: 'read only'`.
 - Dependency installation revealed a legacy esbuild vulnerability under Drizzle Kit. A scoped override removed the audit finding, and real schema generation/application still passed. The override is documented for future upgrades.
 - Docker, PostgreSQL, and Trivy were initially unavailable. Verification was deferred until they were installed; a generated Compose file was not treated as proof of a working setup.
+- A temporary verification checkout inside the repository caused Vitest to discover duplicate tests. Moving that scratch checkout outside the repository restored the intended test scope.
 
 ## Verification performed
 
@@ -24,7 +26,8 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Native Trivy scanned all ten assigned images; live HTTP checks exercised all five endpoints.
 - A fresh remote checkout passed `npm ci`, checks, and build. Compose initialized empty PostgreSQL and Trivy-cache volumes, scanned all ten images, and served the results. Reapplying migrations and seeding succeeded.
 - GitHub Actions passed on Node 26 with PostgreSQL 17. Links and the captured API example are in `TASKS.md`.
+- pgAdmin's Query Tool returned all ten configured images. Container `psql` and the host connection settings were checked against the same database.
 
 ## Limits
 
-Deterministic failure tests use fixtures or a fake scanner executable. Live CVE counts vary as image tags and vulnerability databases change. Several assigned images are end-of-life and produce Trivy coverage warnings. The implementation deliberately has one worker and no production deployment, authentication, or retention automation.
+Deterministic failure tests use fixtures or a fake scanner executable. Live CVE counts vary as image tags and vulnerability databases change. Several assigned images are end-of-life and produce Trivy coverage warnings. The implementation deliberately has one worker and no production deployment, API authentication, or retention automation. pgAdmin has its own local login.
