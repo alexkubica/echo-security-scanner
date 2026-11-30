@@ -2,7 +2,7 @@
 
 Keep this checklist current. A checked item means implemented and verified, not merely planned.
 
-Current milestone: prepare documentation and development tooling while Docker and Trivy are being installed. Next: inspect a real Trivy report, implement the schema, and build one complete scan-to-API path.
+Current milestone: build the scan-to-API flow. Docker, PostgreSQL, and Trivy now work locally; schema migrations and persistence tests have passed.
 
 ## Definition of done
 
@@ -22,24 +22,25 @@ Current milestone: prepare documentation and development tooling while Docker an
 - [x] Set up strict TypeScript, pinned dependencies, formatting, unit tests, and build commands.
 - [x] Validate startup configuration without exposing connection credentials in errors.
 - [x] Add a GitHub Actions workflow for checks and build.
-- [ ] Verify the first GitHub Actions run.
+- [x] Verify the first GitHub Actions run.
+- [ ] Upgrade the project to Node.js 26 LTS after the first working flow; verify tests, build, and containers on Node 26.
 - [ ] Provide separate API and worker entry points with validated configuration.
 - [x] Draft the API contract with example requests, schema diagram, and interview walkthrough; clearly label them as proposed.
 
 ## 2. Database and scan lifecycle
 
-- [ ] Model images, scan runs, CVEs, and package findings; commit migrations.
-- [ ] Seed the ten exact image references from the assignment idempotently.
-- [ ] Persist scan attempts, errors, timestamps, digest, and platform.
-- [ ] Publish complete results transactionally; retain the last good scan after failure.
+- [x] Model images, scan runs, CVEs, and package findings; commit migrations.
+- [x] Seed the ten exact image references from the assignment idempotently.
+- [x] Persist scan attempts, errors, timestamps, digest, and platform.
+- [x] Publish complete results transactionally; retain the last good scan after failure.
 - [ ] Define CVE counting, severity aggregation, and never-scanned semantics.
 - [ ] Recover interrupted runs and prevent overlapping work.
 
 ## 3. Trivy and scheduling
 
-- [ ] Inspect a real scan report and validate JSON at the integration boundary.
-- [ ] Extract CVE ID, severity, package, installed version, and fixed version.
-- [ ] Preserve package/target identity, unknown severity, and absent fixes.
+- [x] Inspect a real scan report and validate JSON at the integration boundary.
+- [x] Extract CVE ID, severity, package, installed version, and fixed version.
+- [x] Preserve package/target identity, unknown severity, and absent fixes.
 - [ ] Scan on startup when due and every 15 minutes with bounded concurrency.
 - [ ] Handle missing images, timeouts, malformed output, and individual failures.
 - [ ] Add graceful shutdown and persistent Trivy caching.
@@ -55,7 +56,7 @@ Current milestone: prepare documentation and development tooling while Docker an
 
 ## 5. Verification and delivery
 
-- [ ] Test parsing, empty results, duplicate CVEs, unknown severity, and missing fixes.
+- [x] Test parsing, empty results, duplicate CVEs, unknown severity, and missing fixes.
 - [ ] Test persistence, rollback, failed rescans, and current-scan queries against PostgreSQL.
 - [ ] Test all API endpoints and severity validation.
 - [ ] Test scheduling, overlap prevention, and failure isolation.
@@ -68,14 +69,16 @@ Current milestone: prepare documentation and development tooling while Docker an
 ## Blockers and attempts
 
 - Initial environment inspection: Node.js 24 is available; Docker, PostgreSQL, and Trivy are not on PATH. Verify through available local tooling where practical. A Compose file alone does not prove the Docker workflow works.
-- User is installing Docker and Trivy. Continue documentation and tooling; defer their runtime checks until available.
+- Resolved: Docker 29.9.3 and Trivy 0.76.2 are now available. PostgreSQL 17 runs through Compose.
 - Dependency audit found a vulnerable legacy esbuild dependency under Drizzle Kit. Added a scoped override to esbuild 0.25.12; audit now reports zero vulnerabilities. Verified sample PostgreSQL migration generation without connecting to a database.
 
 ## Verification record
 
-- Local `npm run check`: type check, formatting check, and 15 configuration tests passed.
+- Local `npm run check`: type check, formatting check, and 21 configuration/parser tests passed.
 - Local `npm run build`: passed.
-- Drizzle Kit generated a sample PostgreSQL migration in ignored scratch space. Real schema migration/application checks remain pending.
+- Schema migration and idempotent image seeding passed against PostgreSQL 17; seven persistence integration tests passed.
+- A real `alpine:3.12` scan succeeded. Trivy warned about end-of-life coverage; a reduced report is committed as a fixture.
+- Foundation CI passed on GitHub Actions: https://github.com/alexkubica/echo-security-scanner/actions/runs/46384907803.
 
 ## Scope guardrails
 

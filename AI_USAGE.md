@@ -22,3 +22,9 @@ Codex also drafted the proposed API contract, schema diagram, and interview walk
 Local type checking, formatting, all 15 configuration tests, and the build passed. `npm audit` reported zero vulnerabilities after the scoped update. Database/API/scanner integration behavior has not been implemented or verified yet.
 
 Keep this record current as implementation progresses. Document corrections and limits as well as assistance.
+
+## Database and scanner foundation
+
+Codex implemented the Drizzle schema/migration, scan lifecycle, Trivy subprocess adapter, and report parser. A real scan was inspected before selecting package identity fields; a reduced fixture is committed. PostgreSQL tests verified atomic rollback, failed rescans, duplicate seeding, overlap prevention, and interrupted-run recovery. Twenty-one unit tests and seven database tests passed. The API and worker loop are the next verification boundary.
+
+The user requested a later Node.js 26 LTS upgrade; it is tracked explicitly in `TASKS.md`.

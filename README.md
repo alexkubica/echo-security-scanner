@@ -44,7 +44,16 @@ The configuration loader is ready for the future API/worker entry points:
 
 ## Running the application
 
-TBD: add and verify Compose startup, migrations, API/worker commands, and shutdown instructions as those components are implemented. Track this in [TASKS.md](TASKS.md); the foundation is not the completed assignment.
+The database and migrations are ready:
+
+```sh
+docker compose up -d --wait db
+npm run db:migrate
+docker compose exec -T db createdb -U scanner scanner_test # once
+TEST_DATABASE_URL=postgresql://scanner:scanner@localhost:5432/scanner_test npm run test:integration
+```
+
+Integration tests truncate only the explicitly configured test database; its name must end in `_test`. The API and scheduled worker are still being implemented. Track progress in [TASKS.md](TASKS.md).
 
 ## Documentation
 

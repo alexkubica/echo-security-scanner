@@ -65,9 +65,9 @@ README owns prerequisites, commands, endpoint examples, and troubleshooting. Thi
 
 Before submission, demonstrate one scan end to end, a failed rescan retaining valid results, severity filtering, and the database relationships. Explain limitations and what would change at larger scale.
 
-## Proposed database schema
+## Database schema
 
-This is the intended model. Migrations and PostgreSQL verification are still pending.
+The Drizzle schema and committed migration implement this model. Migration application and lifecycle tests have passed against PostgreSQL 17.
 
 ```mermaid
 erDiagram
@@ -114,8 +114,8 @@ erDiagram
 - `images`: unique `(name, tag)`; seed the exact assignment list idempotently. Scheduling state belongs here.
 - `scan_runs`: transitions from `running` to `succeeded` or `failed`; completed attempts have a finish timestamp. Failed attempts contain a bounded error message. Select the latest successful run per image for vulnerability queries, and the latest attempt separately for status.
 - `cves`: canonical CVE identity and descriptive metadata. Effective severity is derived from findings in the requested scope rather than stored as a global mutable value.
-- `findings`: one CVE affecting one package occurrence in one scan. Fixed version and severity source may be absent. Confirm the package identity fields against a real Trivy report before choosing the uniqueness constraint.
-- Proposed indexes support image/tag lookup, latest scans per image, findings by scan, and findings by CVE. Avoid speculative indexes until query shapes are known.
+- `findings`: one CVE affecting one package occurrence in one scan. Fixed version and severity source may be absent. Package identity combines Trivy's UID (falling back to package ID/PURL), package name, installed version, and package path. Uniqueness includes scan, CVE, ecosystem, target, and package identity.
+- Indexes support image/tag lookup, latest scans per image, findings by scan, and findings by CVE. A partial unique index prevents two running scans for an image.
 
 ## Scheduling and failure policy
 
