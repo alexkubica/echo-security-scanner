@@ -2,11 +2,11 @@
 
 Keep this checklist current. A checked item means implemented and verified, not merely planned.
 
-Current milestone: build the scan-to-API flow. Docker, PostgreSQL, and Trivy now work locally; schema migrations and persistence tests have passed.
+Current milestone: the native scan-to-API flow works for all ten images. Next: Node.js 26, complete Compose setup, and fresh-clone verification.
 
 ## Definition of done
 
-- [ ] Working scanner, API, and database with clear module boundaries.
+- [x] Working scanner, API, and database with clear module boundaries.
 - [ ] README includes prerequisites, local setup, run, and test commands.
 - [ ] Every required API endpoint is documented with example requests.
 - [ ] Database schema is described and diagrammed.
@@ -24,7 +24,7 @@ Current milestone: build the scan-to-API flow. Docker, PostgreSQL, and Trivy now
 - [x] Add a GitHub Actions workflow for checks and build.
 - [x] Verify the first GitHub Actions run.
 - [ ] Upgrade the project to Node.js 26 LTS after the first working flow; verify tests, build, and containers on Node 26.
-- [ ] Provide separate API and worker entry points with validated configuration.
+- [x] Provide separate API and worker entry points with validated configuration.
 - [x] Draft the API contract with example requests, schema diagram, and interview walkthrough; clearly label them as proposed.
 
 ## 2. Database and scan lifecycle
@@ -33,34 +33,34 @@ Current milestone: build the scan-to-API flow. Docker, PostgreSQL, and Trivy now
 - [x] Seed the ten exact image references from the assignment idempotently.
 - [x] Persist scan attempts, errors, timestamps, digest, and platform.
 - [x] Publish complete results transactionally; retain the last good scan after failure.
-- [ ] Define CVE counting, severity aggregation, and never-scanned semantics.
-- [ ] Recover interrupted runs and prevent overlapping work.
+- [x] Define CVE counting, severity aggregation, and never-scanned semantics.
+- [x] Recover interrupted runs and prevent overlapping work.
 
 ## 3. Trivy and scheduling
 
 - [x] Inspect a real scan report and validate JSON at the integration boundary.
 - [x] Extract CVE ID, severity, package, installed version, and fixed version.
 - [x] Preserve package/target identity, unknown severity, and absent fixes.
-- [ ] Scan on startup when due and every 15 minutes with bounded concurrency.
-- [ ] Handle missing images, timeouts, malformed output, and individual failures.
-- [ ] Add graceful shutdown and persistent Trivy caching.
+- [x] Scan on startup when due and every 15 minutes with bounded concurrency.
+- [x] Handle missing images, timeouts, malformed output, and individual failures.
+- [x] Add graceful shutdown and persistent Trivy caching.
 
 ## 4. REST API
 
-- [ ] `GET /api/cves/:cve_id/images` includes affected package details.
-- [ ] `GET /api/images/:image_name/:tag/cves` supports severity filtering.
-- [ ] `GET /api/images` returns distinct CVE counts by severity and scan status.
-- [ ] `GET /api/cves` returns unique current CVEs with severity filtering.
-- [ ] `GET /health` reports database availability.
-- [ ] Validate inputs and provide predictable ordering/errors.
+- [x] `GET /api/cves/:cve_id/images` includes affected package details.
+- [x] `GET /api/images/:image_name/:tag/cves` supports severity filtering.
+- [x] `GET /api/images` returns distinct CVE counts by severity and scan status.
+- [x] `GET /api/cves` returns unique current CVEs with severity filtering.
+- [x] `GET /health` reports database availability.
+- [x] Validate inputs and provide predictable ordering/errors.
 
 ## 5. Verification and delivery
 
 - [x] Test parsing, empty results, duplicate CVEs, unknown severity, and missing fixes.
-- [ ] Test persistence, rollback, failed rescans, and current-scan queries against PostgreSQL.
-- [ ] Test all API endpoints and severity validation.
-- [ ] Test scheduling, overlap prevention, and failure isolation.
-- [ ] Run a real Trivy-to-database-to-API smoke test.
+- [x] Test persistence, rollback, failed rescans, and current-scan queries against PostgreSQL.
+- [x] Test all API endpoints and severity validation.
+- [x] Test scheduling, overlap prevention, and failure isolation.
+- [x] Run a real Trivy-to-database-to-API smoke test.
 - [ ] Add Compose services, migration startup, health checks, and volumes.
 - [ ] Run the documented Compose workflow from a clean state.
 - [ ] Complete README, schema diagram, example requests, and walkthrough.
@@ -74,9 +74,10 @@ Current milestone: build the scan-to-API flow. Docker, PostgreSQL, and Trivy now
 
 ## Verification record
 
-- Local `npm run check`: type check, formatting check, and 21 configuration/parser tests passed.
+- Local `npm run check`: type check, formatting check, and 26 configuration/parser/subprocess tests passed.
 - Local `npm run build`: passed.
-- Schema migration and idempotent image seeding passed against PostgreSQL 17; seven persistence integration tests passed.
+- Schema migration and idempotent image seeding passed against PostgreSQL 17; 18 database/API/worker integration tests passed.
+- All ten real images scanned successfully. Live HTTP checks passed for all five endpoints, including reverse CVE lookup and severity filtering.
 - A real `alpine:3.12` scan succeeded. Trivy warned about end-of-life coverage; a reduced report is committed as a fixture.
 - Foundation CI passed on GitHub Actions: https://github.com/alexkubica/echo-security-scanner/actions/runs/46384907803.
 

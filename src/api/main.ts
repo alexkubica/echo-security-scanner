@@ -1,0 +1,22 @@
+import { loadConfig } from '../config.js';
+import { connectDatabase } from '../db/client.js';
+import { createApp } from './app.js';
+
+const config = loadConfig();
+const { db, pool } = connectDatabase(config.databaseUrl);
+const app = createApp(db, config.logLevel);
+app.addHook('onClose', async () => {
+  await pool.end();
+});
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    void app.close();
+  });
+}
+try {
+  await app.listen({ host: config.host, port: config.port });
+} catch (error) {
+  app.log.error(error, 'API startup failed');
+  await app.close();
+  process.exitCode = 1;
+}

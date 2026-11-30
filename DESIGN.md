@@ -1,6 +1,6 @@
 # Design
 
-Status: initial decisions; update this document when implementation changes them.
+Status: implemented architecture; final container verification and Node.js 26 upgrade are pending.
 
 ## Scope
 
@@ -40,7 +40,7 @@ Decision: one worker manages the fixed image list and 15-minute schedule. Bound 
 
 Alternatives: an in-process API scheduler, a broker, or Temporal. Separate processes isolate scanning while a single worker keeps scheduling explainable.
 
-Consequences: this is deliberately not a distributed job platform. Horizontal worker scaling would require revisiting claims, leases, and scheduling. Defer brokers, workflow engines, analytical databases, and cloud deployment.
+Consequences: a PostgreSQL session advisory lock enforces a single worker before interrupted-run recovery. Horizontal worker scaling would require revisiting claims, leases, and scheduling. Defer brokers, workflow engines, analytical databases, and cloud deployment.
 
 ### 3. Latest successful snapshot
 
@@ -120,7 +120,7 @@ erDiagram
 ## Scheduling and failure policy
 
 - Due images run immediately on startup; subsequent scans target 15-minute intervals. Do not wait 15 minutes before the first scan.
-- Start with bounded concurrency. Never run two attempts for one image simultaneously. Log schedule delays rather than claiming exact timing under sustained slow scans.
+- Scan one image at a time to bound resource use and avoid Trivy cache contention. Never run two attempts for one image simultaneously. Slow scans can delay later images; the 15-minute interval is a scheduling target, not a completion-time guarantee.
 - An attempt has a timeout; one failed image does not abort other due images. Retry at the next scheduled interval initially, avoiding an extra retry subsystem.
 - On shutdown, stop scheduling, terminate or finish active subprocesses within a bounded grace period, and close database connections.
 - Recover attempts left running by an interrupted worker before scheduling them again. This policy assumes one worker instance.
@@ -129,6 +129,8 @@ erDiagram
 ## Deliberate limitations
 
 The initial service is local, unauthenticated, and configured for ten public images. No horizontal worker scaling, historical-results API, pagination, or retention automation. Scan history grows over time. These limitations should stay explicit rather than being hidden behind unused abstractions.
+
+Only identifiers matching the CVE format are returned; vendor-only advisory IDs are excluded from this assignment's CVE endpoints. Trivy emits end-of-life/coverage warnings for several assigned images. A successful scan with no reported CVEs does not prove the image is vulnerability-free.
 
 ## Development tooling note
 

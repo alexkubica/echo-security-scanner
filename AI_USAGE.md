@@ -28,3 +28,7 @@ Keep this record current as implementation progresses. Document corrections and 
 Codex implemented the Drizzle schema/migration, scan lifecycle, Trivy subprocess adapter, and report parser. A real scan was inspected before selecting package identity fields; a reduced fixture is committed. PostgreSQL tests verified atomic rollback, failed rescans, duplicate seeding, overlap prevention, and interrupted-run recovery. Twenty-one unit tests and seven database tests passed. The API and worker loop are the next verification boundary.
 
 The user requested a later Node.js 26 LTS upgrade; it is tracked explicitly in `TASKS.md`.
+
+## Working flow
+
+Codex implemented the SQL query layer, five API endpoints, and single-worker scheduling loop. The initial query code used an incorrect Drizzle transaction option (`readOnly`); the type check caught it and it was corrected to `accessMode: 'read only'`. Twenty-six unit tests and 18 PostgreSQL integration tests passed, followed by real scans of all ten assigned images and live checks of all five endpoints. Subprocess tests use a fake executable for deterministic timeout, cancellation, and malformed-output cases.

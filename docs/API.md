@@ -1,6 +1,6 @@
 # API contract
 
-Status: proposed contract. These endpoints and examples are not implemented yet. Update this document against actual responses before marking API documentation complete in `TASKS.md`.
+All five endpoints are implemented. HTTP injection tests verify their behavior against PostgreSQL; live HTTP requests have also queried real Trivy scan results.
 
 ## Shared behavior
 
@@ -60,7 +60,7 @@ Check API/database availability. Return `200` when the database responds and `50
 curl --include http://localhost:3000/health
 ```
 
-## Acceptance examples to verify
+## Acceptance examples covered by integration tests
 
 - A CVE in two packages counts once and returns both package findings.
 - A failed rescan retains previous CVEs and exposes the failed attempt status.
@@ -68,4 +68,4 @@ curl --include http://localhost:3000/health
 - A CVE observed as both HIGH and LOW has effective severity HIGH; filtering HIGH returns it, filtering LOW does not, and package-level severities remain visible.
 - A valid filter with no matches returns an empty list; an invalid filter returns `400`.
 - Before the first successful scan, counts are unknown (`null`), not zero.
-- Example responses must be added from verified runs before delivery.
+- Example responses will be captured from the final Compose verification before delivery.

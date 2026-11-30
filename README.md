@@ -6,7 +6,7 @@ See [HOME_ASSIGNMENT.md](HOME_ASSIGNMENT.md) for the original requirements and [
 
 ## Status
 
-The design and development foundation are in progress. The scanner and API are not runnable yet. Planned endpoint examples are documented separately so they are not mistaken for implemented behavior.
+The native API and scheduled worker are working. All ten assigned images have been scanned successfully and queried through the API. The full Compose setup and Node.js 26 upgrade are the next delivery steps.
 
 ## Prerequisites
 
@@ -29,7 +29,7 @@ npm run build
 
 The checks and build do not require a running database, Docker, or Trivy. Keep `.env` local; `.env.example` contains development defaults only.
 
-The configuration loader is ready for the future API/worker entry points:
+Configuration is validated at API/worker startup:
 
 | Variable                | Default / requirement | Purpose                                                                    |
 | ----------------------- | --------------------- | -------------------------------------------------------------------------- |
@@ -53,12 +53,21 @@ docker compose exec -T db createdb -U scanner scanner_test # once
 TEST_DATABASE_URL=postgresql://scanner:scanner@localhost:5432/scanner_test npm run test:integration
 ```
 
-Integration tests truncate only the explicitly configured test database; its name must end in `_test`. The API and scheduled worker are still being implemented. Track progress in [TASKS.md](TASKS.md).
+Integration tests truncate only the explicitly configured test database; its name must end in `_test`.
+
+With `.env` configured and Trivy on PATH, run these in separate terminals:
+
+```sh
+npm run dev:api
+npm run dev:worker
+```
+
+For a single pass over due images, use `npm run scan:once`. The worker scans immediately when due, then targets 15-minute intervals. Run only one worker; a database advisory lock rejects a second instance. The API is available at `http://localhost:3000`.
 
 ## Documentation
 
 - [Design and schema](DESIGN.md): architecture, decisions, data semantics, and limitations.
-- [API contract](docs/API.md): proposed endpoints and example requests; implementation pending.
+- [API contract](docs/API.md): implemented endpoints, data semantics, and example requests.
 - [Interview walkthrough](docs/WALKTHROUGH.md): demonstration plan and reasoning prompts.
 - [AI usage](AI_USAGE.md): assistance, corrections, and verification limits.
 - [Agent instructions](AGENTS.md): concise working agreement for coding agents.
