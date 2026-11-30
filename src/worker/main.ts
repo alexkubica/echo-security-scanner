@@ -3,6 +3,7 @@ import pino from 'pino';
 import type { PoolClient } from 'pg';
 import { loadConfig } from '../config.js';
 import { connectDatabase } from '../db/client.js';
+import { failureMessage } from '../db/errors.js';
 import { pruneScanHistory, recoverInterruptedScans } from '../db/scans.js';
 import { runCycle } from './cycle.js';
 
@@ -50,8 +51,7 @@ try {
   if (!controller.signal.aborted) {
     logger.error(
       {
-        message:
-          error instanceof Error ? error.message : 'Unknown worker failure',
+        message: failureMessage(error),
       },
       'Worker stopped',
     );

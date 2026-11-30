@@ -63,7 +63,7 @@ Decision: store the original Trivy report as text in a separate one-to-zero-or-o
 
 Decision: retain the newest ten completed attempts per image by default, plus its latest successful scan and running work. Cleanup runs under the worker's singleton lock at startup and after work; foreign-key cascades remove findings and raw reports. Remove CVE metadata only when no retained finding references it. The limit is configurable; report retention is not an archival guarantee.
 
-Decision: set a configurable 30-second PostgreSQL statement timeout, a lock wait capped at five seconds, and a client fallback five seconds after the statement deadline. Connections retain their five-second timeout. This bounds individual queries, not total multi-statement transaction duration. Known database timeouts return `503`.
+Decision: set a configurable 30-second PostgreSQL statement timeout, a lock wait capped at five seconds, and a client fallback five seconds after the statement deadline. Connections retain their five-second timeout. This bounds individual queries, not total multi-statement transaction duration. Known database timeouts, including waiting for an available pooled connection, return `503`. Drizzle query errors are reduced to a safe message and error code before worker status/logging; their SQL and bound parameters are never used as the failure message.
 
 Existing indexes already cover the measured access paths; no extra indexes, caches, brokers, or infrastructure are justified by the current workload.
 

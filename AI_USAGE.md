@@ -25,6 +25,8 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 
 - A retention test initially selected a different image for each attempt because its fixture relied on unspecified row ordering. The failing assertion exposed this; selecting one explicit image made the repeated-failure scenario accurate.
 
+- A second review found two gaps left by the first pass: worker persistence errors included Drizzle SQL/parameters, and connection-pool exhaustion and connection loss returned HTTP 500. New tests reproduced both before the fixes; shared error classification now keeps query values out of failure status/logs and maps pool timeouts and connection loss to 503.
+
 ## Verification performed
 
 - Node 26: type checking, formatting, build, 26 unit tests, and 26 PostgreSQL integration tests passed after the code review.
@@ -37,6 +39,8 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Review regressions failed before their fixes and passed afterward. A rebuilt container served all five API routes; an isolated worker restarted and reacquired its database lock after forced connection loss. A deliberately failing scratch test verified that both test commands exclude `work/`. The npm audit reported zero known vulnerabilities at review time.
 
 - Follow-up verification passed: 30 unit and 39 PostgreSQL integration tests, type checks, formatting, build, the new migration, and a rebuilt Compose stack. All ten live scans retained raw reports. Swagger was exercised in the browser for filtered pagination; the Postman collection passed nine requests and 17 assertions using a live CVE. The dependency audit remained clear.
+
+- Second-review verification: 32 unit and 42 PostgreSQL integration tests passed; type checking, formatting, build, Compose validation/rebuild, and the populated Postman run passed. An empty-database Postman run confirmed the reverse-lookup skip. New failure tests were run before fixes, then rerun after them.
 
 ## Limits
 

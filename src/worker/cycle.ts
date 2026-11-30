@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { Config } from '../config.js';
 import type { Database } from '../db/client.js';
+import { failureMessage } from '../db/errors.js';
 import { beginScan, completeScan, dueImages, failScan } from '../db/scans.js';
 import { ScanError, scanImage } from '../scanner/trivy.js';
 
@@ -35,8 +36,7 @@ export async function runCycle(
         'Scan succeeded',
       );
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unknown scanner failure';
+      const message = failureMessage(error);
       await failScan(
         db,
         scan.id,

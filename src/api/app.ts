@@ -3,6 +3,7 @@ import swagger from '@fastify/swagger';
 import swaggerUI from '@fastify/swagger-ui';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
+import { databaseErrorCode } from '../db/errors.js';
 import {
   cveImages,
   imageCves,
@@ -45,13 +46,20 @@ export function createApp(db: Database, logLevel = 'info') {
     )
       return reply.code(error.statusCode).send({ error: 'Invalid request' });
     // Drizzle wraps driver errors; only log error codes, never SQL or parameter values.
-    const code = errorCode(error);
+    const code = databaseErrorCode(error);
     request.log.error({ code }, 'Request failed');
     const unavailable =
       code?.startsWith('08') ||
       [
         'ECONNREFUSED',
         'ECONNRESET',
+        'ETIMEDOUT',
+        'EHOSTUNREACH',
+        'ENETUNREACH',
+        'ENOTFOUND',
+        'EAI_AGAIN',
+        'CONNECTION_TIMEOUT',
+        'CONNECTION_LOST',
         '57P01',
         '57P02',
         '57P03',
@@ -181,12 +189,4 @@ export function createApp(db: Database, logLevel = 'info') {
     );
   });
   return app;
-}
-
-function errorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object') return undefined;
-  if (error instanceof Error && error.message === 'Query read timeout')
-    return 'QUERY_TIMEOUT';
-  if ('code' in error && typeof error.code === 'string') return error.code;
-  return 'cause' in error ? errorCode(error.cause) : undefined;
 }

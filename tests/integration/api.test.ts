@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { createServer, type AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/api/app.js';
 import { connectDatabase } from '../../src/db/client.js';
@@ -50,6 +51,50 @@ describe('REST API with PostgreSQL', () => {
       await unavailable.pool.end();
     }
   });
+  it('returns 503 when the database disconnects during connection startup', async () => {
+    const server = createServer((socket) => {
+      socket.resume();
+      socket.end();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const { port } = server.address() as AddressInfo;
+    const unavailable = connectDatabase(
+      `postgresql://scanner:scanner@127.0.0.1:${port}/scanner_test`,
+    );
+    const offlineApp = createApp(unavailable.db, 'silent');
+    try {
+      const response = await offlineApp.inject('/api/images');
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ error: 'Database unavailable' });
+    } finally {
+      await offlineApp.close();
+      await unavailable.pool.end();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it('returns 503 when all database connections remain occupied', async () => {
+    const saturated = connectDatabase(process.env.TEST_DATABASE_URL!);
+    saturated.pool.options.connectionTimeoutMillis = 100;
+    const clients = await Promise.all(
+      Array.from({ length: 5 }, () => saturated.pool.connect()),
+    );
+    const busyApp = createApp(saturated.db, 'silent');
+    try {
+      const response = await busyApp.inject('/api/images');
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ error: 'Database unavailable' });
+    } finally {
+      clients.forEach((client) => client.release());
+      await busyApp.close();
+      await saturated.pool.end();
+    }
+  });
+
   it('reports health and unknown counts before the first scan', async () => {
     expect((await app.inject('/health')).json()).toEqual({
       status: 'ok',

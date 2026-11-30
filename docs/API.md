@@ -11,11 +11,11 @@ All five endpoints are implemented. HTTP injection tests verify their behavior a
 - Effective severity is the highest observed severity for a CVE in the requested scope. Apply filters after this aggregation. Package findings retain their original severities and sources.
 - An unknown image or CVE returns `404`. A known, successfully scanned image with no matching CVEs returns an empty list.
 - A known image with no successful scan returns an empty list with `scan: null`. It must not be represented as a successful clean scan.
-- Database unavailability and statement/lock timeouts return `503`; unexpected errors return `500` without internal SQL or credentials.
+- Database unavailability, connection-pool exhaustion, and statement/lock timeouts return `503`; unexpected errors return `500` without internal SQL or credentials.
 - Framework client errors keep their HTTP status, including `400` for malformed JSON and `413` for oversized bodies, with a generic error message.
 - Ordering: image name/tag, then CVE ID, then package name/version/target/package identity. CVE lists support pagination; the ten-image summary and reverse lookup remain unpaginated.
 - Swagger UI is at `/docs/`; the generated OpenAPI 3.0.3 document is at `/docs/json`. Route schemas are the source of truth for validation, serialization, and API documentation.
-- Raw Trivy reports are available through the database, not through the API.
+- Raw Trivy reports are available through the database, not through the API. Worker persistence failures expose a safe message and database error code in `latestAttempt.error`; SQL and bound report/package values are omitted.
 
 ## Pagination
 

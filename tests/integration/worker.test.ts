@@ -1,3 +1,6 @@
+import { eq } from 'drizzle-orm';
+import { createApp } from '../../src/api/app.js';
+import { beginScan, completeScan } from '../../src/db/scans.js';
 import { pino } from 'pino';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -139,6 +142,69 @@ describe('scheduled scan cycle', () => {
     const reports = await db.select().from(scanReports);
     expect(reports).toHaveLength(10);
     expect(reports.filter((r) => r.content === '{oops')).toHaveLength(1);
+  });
+
+  it('keeps SQL and parameter values out of persistence failure status and logs', async () => {
+    const [image] = await db
+      .select()
+      .from(images)
+      .where(eq(images.name, 'nginx'));
+    const prior = await beginScan(db, image!.id, config.scanPlatform, 900);
+    await completeScan(db, prior.id, fixture);
+    await db
+      .update(images)
+      .set({ nextScanAt: new Date() })
+      .where(eq(images.id, image!.id));
+    const marker = 'package-value-that-must-not-leak';
+    const duplicate = { ...fixture.findings[0]!, packageName: marker };
+    const scanner = async (reference: string) =>
+      reference === 'nginx:1.19'
+        ? {
+            ...fixture,
+            findings: [duplicate, duplicate],
+            rawReport: '{"retained":"original"}',
+          }
+        : fixture;
+    let logs = '';
+    const recordingLogger = pino(
+      { level: 'info' },
+      {
+        write: (line: string) => {
+          logs += line;
+        },
+      },
+    );
+    expect(
+      await runCycle(
+        db,
+        config,
+        recordingLogger,
+        new AbortController().signal,
+        scanner,
+      ),
+    ).toEqual({ succeeded: 9, failed: 1 });
+    const app = createApp(db, 'silent');
+    try {
+      const response = await app.inject('/api/images');
+      const summary = response
+        .json()
+        .images.find((entry: { name: string }) => entry.name === 'nginx');
+      expect(summary.scan.id).toBe(prior.id);
+      expect(summary.latestAttempt).toMatchObject({
+        status: 'failed',
+        error: 'Database operation failed (23505)',
+      });
+      expect(response.body).not.toContain(marker);
+      expect(logs).not.toContain(marker);
+      expect(logs).not.toContain('insert into');
+      const [report] = await db
+        .select()
+        .from(scanReports)
+        .where(eq(scanReports.scanId, summary.latestAttempt.id));
+      expect(report?.content).toBe('{"retained":"original"}');
+    } finally {
+      await app.close();
+    }
   });
 
   it('records cancellation and stops starting new images after shutdown', async () => {

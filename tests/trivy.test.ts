@@ -1,8 +1,8 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pino } from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { scanImage } from '../src/scanner/trivy.js';
 
@@ -20,7 +20,13 @@ beforeAll(async () => {
     `#!/usr/bin/env node
 const fs = require('node:fs');
 const mode = process.argv.at(-1);
-if (mode === 'hang') { setInterval(() => {}, 1000); }
+if (mode === 'hang' || mode === 'ignore-term') {
+  if (mode === 'ignore-term') {
+    process.on('SIGTERM', () => {});
+    fs.writeFileSync(require('node:path').join(__dirname, 'ready'), 'ready');
+  }
+  setInterval(() => {}, 1000);
+}
 else if (mode === 'oversized') { fs.writeFileSync(process.argv[process.argv.indexOf('--output') + 1], 'x'.repeat(25 * 1024 * 1024 + 1)); }
 else if (mode === 'fail') { console.error('registry image not found'); process.exit(1); }
 else {
@@ -79,6 +85,35 @@ describe('Trivy subprocess boundary', () => {
   it('terminates a hung scanner at its deadline', async () => {
     await expect(run('hang', undefined, 0.1)).rejects.toThrow('timed out');
   });
+  it('force-kills a scanner that ignores termination during shutdown', async () => {
+    const controller = new AbortController();
+    const promise = run('ignore-term', controller.signal);
+    try {
+      // Wait for the child's signal handler, avoiding dependence on startup speed.
+      await vi.waitFor(
+        async () => {
+          expect(await readFile(join(directory, 'ready'), 'utf8')).toBe(
+            'ready',
+          );
+        },
+        { timeout: 2000 },
+      );
+      controller.abort();
+      await expect(promise).rejects.toThrow('cancelled');
+    } finally {
+      controller.abort();
+      await promise.catch(() => {});
+    }
+  }, 8000);
+
+  it('does not start a scanner after cancellation', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('Already cancelled'));
+    await expect(run('empty', controller.signal)).rejects.toThrow(
+      'Already cancelled',
+    );
+  });
+
   it('cancels an active subprocess on shutdown', async () => {
     const controller = new AbortController();
     const promise = run('hang', controller.signal);

@@ -91,6 +91,15 @@ Current milestone: assignment implementation and local verification complete. Th
 - [x] Verify migrations, tests, live Trivy-to-database results, Swagger interactions, and Postman requests.
 - [x] Push the verified changes to main and confirm GitHub Actions.
 
+## 9. Second thorough review
+
+- [x] Re-read the assignment, source, tests, migrations, Compose, CI, and API/setup documentation.
+- [x] Reproduce SQL/parameter exposure in worker failure status and incorrect HTTP status on pool exhaustion/connection loss.
+- [x] Fix the reproduced failures and verify focused regressions.
+- [x] Verify Postman before any successful scan; reverse lookup skips cleanly.
+- [x] Verify subprocess termination fallback, full checks, rebuilt containers, and live API examples.
+- [x] Record review conclusions and verification evidence.
+
 ## Blockers and attempts
 
 - Initial environment lacked Docker/PostgreSQL/Trivy. This was resolved by installation and verified through actual scans, database tests, and Compose startup.
@@ -117,6 +126,8 @@ Review verification: 26 unit tests and 26 PostgreSQL integration tests pass on N
 Follow-up verification: 30 unit tests and 39 PostgreSQL integration tests pass on Node 26. Type checking, formatting, build, migration application, and the rebuilt Compose stack passed. All ten assigned images completed real scans with raw reports stored (about 28 KB–4.9 MB each). Swagger's browser UI executed a HIGH-severity query and its next page with HTTP 200; the generated document includes all five endpoints. Newman executed all nine Postman requests and 17 assertions successfully, including a captured live CVE reverse lookup. The npm audit reports zero known vulnerabilities. The API response fixture was refreshed with pagination metadata.
 
 Implementation commit `9ab9f09` is pushed to `main`; [its GitHub Actions run](https://github.com/alexkubica/echo-security-scanner/actions/runs/46405884237) passed all checks, build, and PostgreSQL integration tests.
+
+Second review verification: 32 unit tests and 42 PostgreSQL integration tests passed (74 total), alongside type checking, formatting, build, and Compose validation. Three regression scenarios failed before their fixes and passed afterward: SQL/parameter exposure on persistence failure, pool exhaustion, and connection loss during startup. The rebuilt API passed all nine Postman requests and seventeen assertions; the empty-database run passed eight requests/fifteen assertions and skipped reverse lookup correctly. All five OpenAPI routes remain documented and all ten images have successful scans. Dependency audit: zero known vulnerabilities. See the second-pass findings in `docs/REVIEW.md`.
 
 ## Scope guardrails
 

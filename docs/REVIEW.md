@@ -43,3 +43,24 @@ Keep the local pgAdmin convenience configuration local. Its automatic login and 
 ## Interview readiness
 
 The most useful next step is rehearsing the walkthrough: explain one scan, a failed rescan preserving results, distinct-CVE counts, contextual severity, and the database transaction. Avoid adding Kafka, Redis, Temporal, cloud deployment, or a custom frontend without a requirement that needs them.
+
+## Second thorough pass — 2026-11-30
+
+Reviewed the current assignment contract, every source module, schema/migrations, unit/integration tests, Docker/Compose, CI, Postman collection, and setup/API/design documents. This pass included the newer pagination, raw-report storage, retention, and database deadlines.
+
+### Findings fixed
+
+| Priority | Trigger and impact                                                                                                                                                                                                                                                            | Fix and regression                                                                                                                                                                                                                                                                                                      |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P2       | When saving findings failed, the worker copied Drizzle's error message into `scan_runs.error` and logs. That message included the SQL and bound package/report values, which `/api/images` could then expose. Startup database failures used the same unsafe logging pattern. | Share safe database-error handling between the API and worker. Query failures retain an actionable error code without SQL or bound values. A real duplicate-row persistence failure verifies safe status/logs, preserved raw output, continued scanning of other images, and retention of the prior successful results. |
+| P2       | When all pool connections stayed occupied, or a database connection closed during startup, the driver supplied an error without a code. The API returned 500 instead of the documented 503.                                                                                   | Normalize those driver errors and classify network availability errors consistently. Regressions hold all five pool connections and use a disposable TCP listener that closes a connection; both cases now return 503 with a generic message.                                                                           |
+
+All three failure scenarios were reproduced with failing regression tests before their fixes. Added subprocess coverage for cancellation before startup and forced termination when a child deliberately ignores SIGTERM; the latter waits for child readiness rather than assuming a fixed startup speed.
+
+The Postman collection also passed against an empty test database: eight requests and fifteen assertions, with reverse lookup correctly skipped before any CVEs are available. This supplements the populated-database checks from the earlier review.
+
+No other assignment-blocking issue was identified in this pass. The existing indexes and small API/worker/PostgreSQL architecture remain appropriate for the measured workload. Retention preserves the latest successful scan, and paginated responses keep complete package lists and consistent reads within each request.
+
+The documented limits remain intentional: local access without authentication, no worker-freshness guarantee from `/health`, no stable snapshot across separate page requests, and a raw-report size check after Trivy finishes writing its temporary output. This review does not claim production readiness or exhaustive fault/load coverage.
+
+Verification after fixes: type checking, formatting, build, 32 unit tests, and 42 PostgreSQL integration tests passed. The rebuilt Compose stack is healthy, the live Postman collection passed nine requests and seventeen assertions, and the OpenAPI document still describes all five endpoints. All ten images retain successful results. Dependency audit found zero known vulnerabilities.
