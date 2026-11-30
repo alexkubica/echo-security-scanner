@@ -64,3 +64,72 @@ Consequences: never-scanned images are distinguishable from successful scans wit
 README owns prerequisites, commands, endpoint examples, and troubleshooting. This file owns decisions and the schema diagram. `TASKS.md` tracks verified progress and blockers. `AI_USAGE.md` records concrete assistance and corrections.
 
 Before submission, demonstrate one scan end to end, a failed rescan retaining valid results, severity filtering, and the database relationships. Explain limitations and what would change at larger scale.
+
+## Proposed database schema
+
+This is the intended model. Migrations and PostgreSQL verification are still pending.
+
+```mermaid
+erDiagram
+    images ||--o{ scan_runs : has
+    scan_runs ||--o{ findings : contains
+    cves ||--o{ findings : describes
+
+    images {
+        uuid id PK
+        text name
+        text tag
+        timestamptz next_scan_at
+    }
+    scan_runs {
+        uuid id PK
+        uuid image_id FK
+        text status
+        timestamptz started_at
+        timestamptz finished_at
+        text error
+        text image_digest
+        text platform
+    }
+    cves {
+        text id PK
+        text title
+        text description
+    }
+    findings {
+        uuid id PK
+        uuid scan_id FK
+        text cve_id FK
+        text package_name
+        text installed_version
+        text fixed_version
+        text ecosystem
+        text target
+        text package_identity
+        text severity
+        text severity_source
+    }
+```
+
+- `images`: unique `(name, tag)`; seed the exact assignment list idempotently. Scheduling state belongs here.
+- `scan_runs`: transitions from `running` to `succeeded` or `failed`; completed attempts have a finish timestamp. Failed attempts contain a bounded error message. Select the latest successful run per image for vulnerability queries, and the latest attempt separately for status.
+- `cves`: canonical CVE identity and descriptive metadata. Effective severity is derived from findings in the requested scope rather than stored as a global mutable value.
+- `findings`: one CVE affecting one package occurrence in one scan. Fixed version and severity source may be absent. Confirm the package identity fields against a real Trivy report before choosing the uniqueness constraint.
+- Proposed indexes support image/tag lookup, latest scans per image, findings by scan, and findings by CVE. Avoid speculative indexes until query shapes are known.
+
+## Scheduling and failure policy
+
+- Due images run immediately on startup; subsequent scans target 15-minute intervals. Do not wait 15 minutes before the first scan.
+- Start with bounded concurrency. Never run two attempts for one image simultaneously. Log schedule delays rather than claiming exact timing under sustained slow scans.
+- An attempt has a timeout; one failed image does not abort other due images. Retry at the next scheduled interval initially, avoiding an extra retry subsystem.
+- On shutdown, stop scheduling, terminate or finish active subprocesses within a bounded grace period, and close database connections.
+- Recover attempts left running by an interrupted worker before scheduling them again. This policy assumes one worker instance.
+- Scan from the registry using the configured platform; preserve the returned digest and keep Trivy's vulnerability database/cache current. Avoid claiming repeatable CVE counts across database updates.
+
+## Deliberate limitations
+
+The initial service is local, unauthenticated, and configured for ten public images. No horizontal worker scaling, historical-results API, pagination, or retention automation. Scan history grows over time. These limitations should stay explicit rather than being hidden behind unused abstractions.
+
+## Development tooling note
+
+Drizzle Kit's legacy loader depends on an esbuild version affected by [GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99). `package.json` overrides only that dependency to 0.25.12, matching the supported line used directly by Drizzle Kit. A sample TypeScript-to-SQL generation check passed after the override. Revisit the override when upgrading Drizzle Kit; generation alone does not verify migration application against PostgreSQL.

@@ -2,6 +2,8 @@
 
 Keep this checklist current. A checked item means implemented and verified, not merely planned.
 
+Current milestone: prepare documentation and development tooling while Docker and Trivy are being installed. Next: inspect a real Trivy report, implement the schema, and build one complete scan-to-API path.
+
 ## Definition of done
 
 - [ ] Working scanner, API, and database with clear module boundaries.
@@ -17,8 +19,12 @@ Keep this checklist current. A checked item means implemented and verified, not 
 - [x] Record architecture decisions and scope in `DESIGN.md`.
 - [x] Add concise coding-agent instructions and this task tracker.
 - [x] Track AI assistance and blockers honestly.
-- [ ] Set up TypeScript, Fastify, formatting, tests, and CI.
+- [x] Set up strict TypeScript, pinned dependencies, formatting, unit tests, and build commands.
+- [x] Validate startup configuration without exposing connection credentials in errors.
+- [x] Add a GitHub Actions workflow for checks and build.
+- [ ] Verify the first GitHub Actions run.
 - [ ] Provide separate API and worker entry points with validated configuration.
+- [x] Draft the API contract with example requests, schema diagram, and interview walkthrough; clearly label them as proposed.
 
 ## 2. Database and scan lifecycle
 
@@ -62,6 +68,14 @@ Keep this checklist current. A checked item means implemented and verified, not 
 ## Blockers and attempts
 
 - Initial environment inspection: Node.js 24 is available; Docker, PostgreSQL, and Trivy are not on PATH. Verify through available local tooling where practical. A Compose file alone does not prove the Docker workflow works.
+- User is installing Docker and Trivy. Continue documentation and tooling; defer their runtime checks until available.
+- Dependency audit found a vulnerable legacy esbuild dependency under Drizzle Kit. Added a scoped override to esbuild 0.25.12; audit now reports zero vulnerabilities. Verified sample PostgreSQL migration generation without connecting to a database.
+
+## Verification record
+
+- Local `npm run check`: type check, formatting check, and 15 configuration tests passed.
+- Local `npm run build`: passed.
+- Drizzle Kit generated a sample PostgreSQL migration in ignored scratch space. Real schema migration/application checks remain pending.
 
 ## Scope guardrails
 

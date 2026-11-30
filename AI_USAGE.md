@@ -2,14 +2,23 @@
 
 Codex assisted with reading the assignment, comparing a small TypeScript/PostgreSQL architecture, and drafting the task checklist and design decisions.
 
+Codex also drafted the proposed API contract, schema diagram, and interview walkthrough, and prepared TypeScript configuration, environment validation, unit tests, and a GitHub Actions workflow.
+
 ## What helped
 
 - Identifying important data semantics early: latest successful results, CVEs versus package findings, and contextual severity.
 - Turning the deliverables into an explicit verification checklist.
+- Making planned behavior explicit in the docs before implementation, especially severity aggregation and failed rescans.
 
 ## Corrections and limits
 
 - The initial recommendation mentioned Node.js 26. The implementation targets supported Node.js 24 LTS to match the available local runtime.
 - Docker, PostgreSQL, and Trivy were unavailable on PATH during initial inspection. Setup and runtime claims must be verified separately.
+- The first type check caught missing explicit Node types under the installed TypeScript version. Added `types: ["node"]` and reran the check successfully.
+- Dependency installation revealed a legacy esbuild vulnerability under Drizzle Kit. A scoped override removed the audit finding; sample migration generation still worked. This is a tooling fix, not validation of the application schema.
 
-Add implementation assistance, tests actually run, and mistakes corrected as work progresses. These notes are a record, not a claim that AI-generated code is correct.
+## Verification so far
+
+Local type checking, formatting, all 15 configuration tests, and the build passed. `npm audit` reported zero vulnerabilities after the scoped update. Database/API/scanner integration behavior has not been implemented or verified yet.
+
+Keep this record current as implementation progresses. Document corrections and limits as well as assistance.
