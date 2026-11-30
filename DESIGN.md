@@ -10,7 +10,7 @@ Scan the ten assigned images every 15 minutes and expose their latest successful
 
 One TypeScript codebase has an API entry point and a worker entry point. Both use PostgreSQL. The worker invokes Trivy as a subprocess and validates its JSON report. Routes do not invoke scans.
 
-Compose also provides pgAdmin for local database inspection, with a preconfigured connection and persistent settings. Its web port is published on loopback only.
+Compose also provides pgAdmin for local database inspection, with a preconfigured connection and persistent settings. Desktop mode skips the UI login, and `PGPASSWORD` supplies the Compose development password. PostgreSQL password authentication remains enabled; the pgAdmin web port is published on loopback only.
 
 ```mermaid
 flowchart LR

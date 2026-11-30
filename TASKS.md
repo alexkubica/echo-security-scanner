@@ -71,6 +71,7 @@ Current milestone: assignment implementation and local verification complete. Th
 - [x] Add a local pgAdmin service with a preconfigured database connection and persistent settings.
 - [x] Document pgAdmin login, psql commands, GUI connection details, and custom ports.
 - [x] Verify the browser connection and documented SQL.
+- [x] Remove manual credential entry with desktop mode and an automatic development database password; verify existing-volume and fresh-start access.
 
 ## Blockers and attempts
 
@@ -91,6 +92,7 @@ Current milestone: assignment implementation and local verification complete. Th
 - Fresh remote checkout of `c847667`: `npm ci`, checks, and build passed. Compose started with separate empty PostgreSQL/Trivy volumes; all ten scans and all five API routes passed. Migration/seeding rerun was idempotent.
 - A real API response is saved in `docs/examples/alpine-cves.json`. Its timestamps, digest, and CVE count are a sample, not a fixed expected result for future scans.
 - pgAdmin 9.19 starts healthy, imports the Echo Scanner connection, and returns all ten images through its Query Tool. Container `psql` lists the four application tables and runs the documented query; the host connection URL also works through the published port.
+- Automatic pgAdmin access works with the existing profile and a separate empty settings volume: no UI login, master-password prompt, or database-password entry. The fresh instance connects and displays live database activity. The existing server was updated through its properties without replacing the volume or other settings.
 
 ## Scope guardrails
 

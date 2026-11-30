@@ -29,8 +29,14 @@ services:
   pgadmin:
     image: dpage/pgadmin4:9.19
     environment:
-      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.com}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-scanner}
+      # Required by the image on first startup, even in desktop mode.
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: scanner
+      # Local desktop access: no pgAdmin login or master-password prompt.
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+      PGADMIN_CONFIG_DESKTOP_USER: "'admin@example.com'"
+      PGPASSWORD: scanner
       PGADMIN_DISABLE_POSTFIX: 'true'
     ports:
       - '127.0.0.1:${PGADMIN_PORT:-5050}:80'

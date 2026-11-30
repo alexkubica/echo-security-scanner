@@ -40,14 +40,7 @@ The full Compose startup includes pgAdmin. To start just the database and UI, ru
 docker compose up -d --wait db pgadmin
 ```
 
-Open [pgAdmin](http://localhost:5050) and sign in with:
-
-| Setting          | Default             |
-| ---------------- | ------------------- |
-| Email            | `admin@example.com` |
-| pgAdmin password | `scanner`           |
-
-Expand **Local development → Echo Scanner** in the object explorer. Enter the **database password `scanner`** when prompted; you can save it for later connections. The server address, database, and username are preconfigured.
+Open [pgAdmin](http://localhost:5050) and expand **Local development → Echo Scanner** in the object explorer. No login or password entry is needed: pgAdmin uses desktop mode, and the preconfigured server supplies the local database password automatically.
 
 Browse **Databases → scanner → Schemas → public → Tables** to find `images`, `scan_runs`, `cves`, and `findings`. Right-click a table and select **View/Edit Data → First 100 Rows**, or open **Query Tool** on the `scanner` database and run:
 
@@ -59,7 +52,9 @@ ORDER BY name, tag;
 
 If you start only `db` and `pgadmin` on a fresh checkout, apply the schema and seed images with `docker compose run --rm migrate` before browsing tables.
 
-`PGADMIN_PORT`, `PGADMIN_EMAIL`, and `PGADMIN_PASSWORD` can be overridden in `.env`; the email and password initialize the account on the first start. Subsequent account changes are made inside pgAdmin because its settings persist in `pgadmin-data`. The default server definition is also imported on first start. These are local development credentials, and both pgAdmin and PostgreSQL are published only on the loopback interface.
+Set `PGADMIN_PORT` in `.env` to change the UI port. Settings persist in `pgadmin-data`, and the default server definition is imported on first start. Its password command reads `PGPASSWORD`, which contains the same `scanner` development password used by Compose. PostgreSQL still requires password authentication. pgAdmin has no login in this configuration, so keep its port bound to `127.0.0.1` and use it only for local development.
+
+If you previously ran the default login-based setup, the startup command above applies desktop mode while retaining your existing profile and saved connections. Set **Echo Scanner → Properties → Advanced → Password exec command** to `printenv PGPASSWORD` once, then save. Fresh setups already include this setting.
 
 ### Terminal: psql
 
@@ -176,7 +171,7 @@ Choose a CVE returned by `/api/cves` for reverse lookup; examples can disappear 
 - A failed image does not stop the batch. Inspect `latestAttempt` in `/api/images` and `docker compose logs worker`; previous successful results remain available.
 - Initial downloads, registry limits, and network failures can delay scans. Failed scans retry at the next scheduled interval; scans run sequentially to avoid cache contention.
 - Several assigned images are end-of-life. Trivy logs coverage warnings; zero reported CVEs is not proof of a secure image.
-- The scanner API has no authentication, distributed queue, historical-results API, or retention automation. Scan history accumulates. pgAdmin has its own local login.
+- The scanner API has no authentication, distributed queue, historical-results API, or retention automation. Scan history accumulates. pgAdmin uses automatic desktop login and is available only on localhost.
 - If a port is occupied, choose another host port as shown above. Native database URLs must match the selected database host port.
 
 ## Documentation and workflow

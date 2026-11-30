@@ -9,6 +9,7 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Inspecting a real Trivy report before selecting package identity fields and producing a small deterministic fixture.
 - Implementing the database lifecycle, query layer, API, worker, and Compose setup, then checking them across actual process and database boundaries.
 - Adding local pgAdmin access and database connection instructions, then verifying login, the preconfigured server, and the sample SQL through the browser.
+- Simplifying local pgAdmin access with desktop mode and its password command, while preserving the existing profile and PostgreSQL password authentication.
 
 ## Where correction was needed
 
@@ -18,6 +19,7 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Dependency installation revealed a legacy esbuild vulnerability under Drizzle Kit. A scoped override removed the audit finding, and real schema generation/application still passed. The override is documented for future upgrades.
 - Docker, PostgreSQL, and Trivy were initially unavailable. Verification was deferred until they were installed; a generated Compose file was not treated as proof of a working setup.
 - A temporary verification checkout inside the repository caused Vitest to discover duplicate tests. Moving that scratch checkout outside the repository restored the intended test scope.
+- Switching pgAdmin to desktop mode initially selected a user absent from the existing settings database; explicitly retaining the original profile fixed it. A fresh browser check also showed that `PGPASSWORD` alone does not suppress pgAdmin's initial prompt, so the server definition explicitly uses `printenv PGPASSWORD` as its password command.
 
 ## Verification performed
 
@@ -27,7 +29,8 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - A fresh remote checkout passed `npm ci`, checks, and build. Compose initialized empty PostgreSQL and Trivy-cache volumes, scanned all ten images, and served the results. Reapplying migrations and seeding succeeded.
 - GitHub Actions passed on Node 26 with PostgreSQL 17. Links and the captured API example are in `TASKS.md`.
 - pgAdmin's Query Tool returned all ten configured images. Container `psql` and the host connection settings were checked against the same database.
+- Automatic pgAdmin login and database access were checked in the browser with both the existing settings and a separate fresh instance; the temporary instance was then removed.
 
 ## Limits
 
-Deterministic failure tests use fixtures or a fake scanner executable. Live CVE counts vary as image tags and vulnerability databases change. Several assigned images are end-of-life and produce Trivy coverage warnings. The implementation deliberately has one worker and no production deployment, API authentication, or retention automation. pgAdmin has its own local login.
+Deterministic failure tests use fixtures or a fake scanner executable. Live CVE counts vary as image tags and vulnerability databases change. Several assigned images are end-of-life and produce Trivy coverage warnings. The implementation deliberately has one worker and no production deployment, API authentication, or retention automation. pgAdmin uses automatic desktop login and development credentials; its web port stays bound to localhost.
