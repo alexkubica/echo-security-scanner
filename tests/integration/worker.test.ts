@@ -4,7 +4,8 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../../src/config.js';
-import { images, scanRuns } from '../../src/db/schema.js';
+import { images, scanReports, scanRuns } from '../../src/db/schema.js';
+import { ScanError } from '../../src/scanner/trivy.js';
 import { runCycle } from '../../src/worker/cycle.js';
 import { db, pool, fixture } from './database.js';
 
@@ -124,6 +125,20 @@ describe('scheduled scan cycle', () => {
       failed: 0,
     });
     expect(scanner).toHaveBeenCalledTimes(10);
+  });
+
+  it('retains raw reports from both successful scans and parser failures', async () => {
+    const scanner = vi.fn(async (reference: string) => {
+      if (reference === 'nginx:1.19')
+        throw new ScanError('Malformed JSON', '{oops');
+      return { ...fixture, rawReport: '{"original":true}' };
+    });
+    expect(
+      await runCycle(db, config, logger, new AbortController().signal, scanner),
+    ).toEqual({ succeeded: 9, failed: 1 });
+    const reports = await db.select().from(scanReports);
+    expect(reports).toHaveLength(10);
+    expect(reports.filter((r) => r.content === '{oops')).toHaveLength(1);
   });
 
   it('records cancellation and stops starting new images after shutdown', async () => {

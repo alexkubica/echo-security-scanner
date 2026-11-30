@@ -24,6 +24,7 @@ export type Finding = {
 export type ScanResult = {
   imageDigest: string | null;
   findings: Finding[];
+  rawReport?: string;
 };
 
 export const assignedImages = [

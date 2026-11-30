@@ -11,9 +11,41 @@ All five endpoints are implemented. HTTP injection tests verify their behavior a
 - Effective severity is the highest observed severity for a CVE in the requested scope. Apply filters after this aggregation. Package findings retain their original severities and sources.
 - An unknown image or CVE returns `404`. A known, successfully scanned image with no matching CVEs returns an empty list.
 - A known image with no successful scan returns an empty list with `scan: null`. It must not be represented as a successful clean scan.
-- Database unavailability returns `503`; unexpected errors return `500` without internal SQL or credentials.
+- Database unavailability and statement/lock timeouts return `503`; unexpected errors return `500` without internal SQL or credentials.
 - Framework client errors keep their HTTP status, including `400` for malformed JSON and `413` for oversized bodies, with a generic error message.
-- Ordering: image name/tag, then CVE ID, then package name/version/target. Pagination is deferred for the fixed ten-image scope.
+- Ordering: image name/tag, then CVE ID, then package name/version/target/package identity. CVE lists support pagination; the ten-image summary and reverse lookup remain unpaginated.
+- Swagger UI is at `/docs/`; the generated OpenAPI 3.0.3 document is at `/docs/json`. Route schemas are the source of truth for validation, serialization, and API documentation.
+- Raw Trivy reports are available through the database, not through the API.
+
+## Pagination
+
+`GET /api/cves` and `GET /api/images/:image_name/:tag/cves` accept:
+
+| Parameter  | Default   | Allowed values                |
+| ---------- | --------- | ----------------------------- |
+| `limit`    | 100       | Integer 1–500                 |
+| `offset`   | 0         | Integer 0–1,000,000           |
+| `severity` | No filter | Exact uppercase severity enum |
+
+Invalid or unknown query parameters return `400`. Results sort by CVE ID ascending. Aggregate severity first, apply the filter, then paginate **distinct CVEs**; never split or remove a CVE's package occurrences to satisfy a page size.
+
+Both routes include this metadata alongside `cves` (the image route also retains `image` and `scan`):
+
+```json
+{
+  "cves": [],
+  "pagination": { "limit": 25, "offset": 100, "total": 82, "nextOffset": null }
+}
+```
+
+`total` counts matching distinct CVEs before pagination. An offset beyond the end returns an empty page while preserving `total`. Follow `nextOffset` until `null`. An unscanned or clean image has `total: 0`; only the unscanned image has `scan: null`.
+
+A repeatable-read transaction keeps each response's scan, count, and rows consistent, including while retention deletes older scans. Separate HTTP page requests may see different completed scans; offset paging can then repeat or skip entries. A snapshot/cursor protocol is intentionally deferred for this ten-image assignment. The image endpoint loads matching CVE IDs for counting, then fetches full package rows only for the selected page.
+
+```sh
+curl --fail-with-body 'http://localhost:3000/api/cves?severity=HIGH&limit=25&offset=0'
+curl --fail-with-body 'http://localhost:3000/api/images/nginx/1.19/cves?limit=25&offset=25'
+```
 
 ## `GET /api/images`
 
@@ -72,9 +104,9 @@ curl --include http://localhost:3000/health
 
 ## Verified response example
 
-[alpine-cves.json](examples/alpine-cves.json) is a complete response from `GET /api/images/alpine/3.12/cves`, captured during the fresh-checkout Compose verification on 2026-11-30. It shows scan metadata, effective CVE severity, and package-specific findings. IDs, timestamps, digests, and results can change between scans.
+[alpine-cves.json](examples/alpine-cves.json) is a complete response from `GET /api/images/alpine/3.12/cves`, refreshed from the running Compose stack on 2026-11-30 after adding pagination. It shows scan metadata, effective CVE severity, and package-specific findings. IDs, timestamps, digests, and results can change between scans.
 
-The list endpoints return `{ "images": [...] }` and `{ "cves": [...] }`. Reverse lookup returns `{ "cve": {...}, "images": [...] }`. Errors return `{ "error": "..." }`; health uses the following bodies:
+The list endpoints return `{ "images": [...] }` and `{ "cves": [...], "pagination": {...} }`. Reverse lookup returns `{ "cve": {...}, "images": [...] }`. Errors return `{ "error": "..." }`; health uses the following bodies:
 
 ```json
 { "status": "ok", "database": "up" }
@@ -83,3 +115,7 @@ The list endpoints return `{ "images": [...] }` and `{ "cves": [...] }`. Reverse
 ```json
 { "status": "unavailable", "database": "down" }
 ```
+
+## Postman
+
+Import [the collection](postman/echo-scanner.postman_collection.json), adjust `baseUrl` if necessary, and run in order. It captures a CVE from live results for reverse lookup instead of depending on a stale example ID. It includes nine requests and response assertions; see the README for the optional CLI command.

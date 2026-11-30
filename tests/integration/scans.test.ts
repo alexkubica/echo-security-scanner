@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
   beginScan,
@@ -6,12 +7,22 @@ import {
   failScan,
   recoverInterruptedScans,
   seedImages,
+  pruneScanHistory,
 } from '../../src/db/scans.js';
-import { cves, findings, images, scanRuns } from '../../src/db/schema.js';
+import {
+  cves,
+  findings,
+  images,
+  scanReports,
+  scanRuns,
+} from '../../src/db/schema.js';
 import { db, fixture } from './database.js';
 
 async function start() {
-  const [image] = await db.select().from(images);
+  const [image] = await db
+    .select()
+    .from(images)
+    .where(eq(images.name, 'nginx'));
   if (!image) throw new Error('Missing seeded image');
   return beginScan(db, image.id, 'linux/amd64', 900);
 }
@@ -78,9 +89,11 @@ describe('scan persistence in PostgreSQL', () => {
       completeScan(db, scan.id, {
         ...fixture,
         findings: [...fixture.findings, ...fixture.findings],
+        rawReport: '{invalid duplicate rows}',
       }),
     ).rejects.toThrow();
     expect(await db.select().from(cves)).toHaveLength(0);
+    expect(await db.select().from(scanReports)).toHaveLength(0);
     expect(await db.select().from(findings)).toHaveLength(0);
     expect((await db.select().from(scanRuns))[0]?.status).toBe('running');
   });
@@ -110,5 +123,69 @@ describe('scan persistence in PostgreSQL', () => {
     await expect(completeScan(db, scan.id, fixture)).rejects.toThrow(
       'Scan is not running',
     );
+  });
+});
+
+describe('raw reports and bounded history', () => {
+  it('stores successful and failed reports separately without overwriting completed attempts', async () => {
+    const first = await start();
+    await completeScan(db, first.id, {
+      ...fixture,
+      rawReport: '{"original":true}',
+    });
+    await failScan(db, first.id, 'late failure', 'must not overwrite');
+    const second = await start();
+    await failScan(db, second.id, 'parse failure', '{oops');
+    const reports = await db.select().from(scanReports);
+    expect(reports).toEqual(
+      expect.arrayContaining([
+        { scanId: first.id, content: '{"original":true}' },
+        { scanId: second.id, content: '{oops' },
+      ]),
+    );
+    expect(reports).toHaveLength(2);
+  });
+
+  it('prunes old attempts and orphan CVEs but preserves latest success through repeated failures', async () => {
+    let sequence = 0;
+    const attempt = async () => {
+      const run = await start();
+      await db
+        .update(scanRuns)
+        .set({ startedAt: new Date(Date.UTC(2026, 0, 1, 0, sequence++)) })
+        .where(eq(scanRuns.id, run.id));
+      return run;
+    };
+    const old = await attempt();
+    await completeScan(db, old.id, {
+      ...fixture,
+      rawReport: 'old',
+      findings: fixture.findings.map((f) => ({ ...f, cveId: 'CVE-2000-9999' })),
+    });
+    const current = await attempt();
+    await completeScan(db, current.id, { ...fixture, rawReport: 'current' });
+    const failures = [];
+    for (let i = 0; i < 4; i++) {
+      const failed = await attempt();
+      failures.push(failed.id);
+      await failScan(db, failed.id, 'timeout', 'partial');
+    }
+    const running = await attempt();
+    await pruneScanHistory(db, 2);
+    const retained = (await db.select().from(scanRuns)).map((r) => r.id).sort();
+    expect(retained).toEqual(
+      [current.id, ...failures.slice(-2), running.id].sort(),
+    );
+    expect(
+      (await db.select().from(scanReports)).map((r) => r.scanId).sort(),
+    ).toEqual([current.id, ...failures.slice(-2)].sort());
+    expect((await db.select().from(findings)).map((f) => f.scanId)).toEqual([
+      current.id,
+    ]);
+    expect((await db.select().from(cves)).map((c) => c.id)).toEqual([
+      fixture.findings[0]!.cveId,
+    ]);
+    await pruneScanHistory(db, 2);
+    expect(await db.select().from(scanRuns)).toHaveLength(4);
   });
 });

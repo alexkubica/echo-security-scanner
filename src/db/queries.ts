@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { severities, type Severity } from '../domain.js';
 import type { Database } from './client.js';
 import { cves, findings, images, scanRuns } from './schema.js';
@@ -68,24 +68,53 @@ export async function listImages(db: Database) {
   return result.rows;
 }
 
-export async function listCves(db: Database, severity?: Severity) {
-  const result = await db.execute<{
-    id: string;
-    title: string;
-    description: string;
-    rank: number;
-    affectedImages: number;
-  }>(sql`${currentResults}
+export type Page = { limit: number; offset: number };
+export const defaultPage: Page = { limit: 100, offset: 0 };
+
+function pagination(page: Page, total: number) {
+  const next = page.offset + page.limit;
+  return {
+    limit: page.limit,
+    offset: page.offset,
+    total,
+    nextOffset: next < total ? next : null,
+  };
+}
+
+export async function listCves(
+  db: Database,
+  severity?: Severity,
+  page = defaultPage,
+) {
+  const aggregated = sql`${currentResults}, aggregated AS (
     SELECT c.id, c.title, c.description, MAX(f.severity_rank)::int AS rank,
       COUNT(DISTINCT f.image_id)::int AS "affectedImages"
     FROM current_findings f JOIN cves c ON c.id = f.cve_id
     GROUP BY c.id
     HAVING ${severity === undefined ? sql`true` : sql`MAX(f.severity_rank) = ${severities.indexOf(severity)}`}
-    ORDER BY c.id`);
-  return result.rows.map(({ rank, ...row }) => ({
-    ...row,
-    severity: fromRank(rank),
-  }));
+  )`;
+  return db.transaction(
+    async (tx) => {
+      const count = await tx.execute<{ total: number }>(sql`${aggregated}
+      SELECT COUNT(*)::int AS total FROM aggregated`);
+      const result = await tx.execute<{
+        id: string;
+        title: string;
+        description: string;
+        rank: number;
+        affectedImages: number;
+      }>(sql`${aggregated} SELECT * FROM aggregated ORDER BY id
+      LIMIT ${page.limit} OFFSET ${page.offset}`);
+      return {
+        cves: result.rows.map(({ rank, ...row }) => ({
+          ...row,
+          severity: fromRank(rank),
+        })),
+        pagination: pagination(page, count.rows[0]!.total),
+      };
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
 }
 
 export async function imageCves(
@@ -93,8 +122,9 @@ export async function imageCves(
   name: string,
   tag: string,
   severity?: Severity,
+  page = defaultPage,
 ) {
-  // Keep the selected scan and its package rows consistent across the two reads.
+  // Keep the selected scan, page count, and package rows in one database snapshot.
   return db.transaction(
     async (tx) => {
       const [image] = await tx
@@ -110,7 +140,25 @@ export async function imageCves(
         )
         .orderBy(desc(scanRuns.startedAt), desc(scanRuns.id))
         .limit(1);
-      if (!scan) return { image: { name, tag }, scan: null, cves: [] };
+      if (!scan)
+        return {
+          image: { name, tag },
+          scan: null,
+          cves: [],
+          pagination: pagination(page, 0),
+        };
+
+      // The small assignment dataset permits loading CVE IDs for the total count.
+      // Only the selected CVEs' full descriptions and package rows are loaded.
+      const matching = await tx.execute<{ id: string }>(sql`
+        SELECT cve_id AS id FROM findings WHERE scan_id = ${scan.id}
+        GROUP BY cve_id
+        HAVING ${severity === undefined ? sql`true` : sql`MAX(array_position(ARRAY['UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL'], severity::text) - 1) = ${severities.indexOf(severity)}`}
+        ORDER BY cve_id
+      `);
+      const ids = matching.rows
+        .slice(page.offset, page.offset + page.limit)
+        .map((row) => row.id);
 
       const rows = await tx
         .select({
@@ -121,13 +169,14 @@ export async function imageCves(
         })
         .from(findings)
         .innerJoin(cves, eq(cves.id, findings.cveId))
-        .where(eq(findings.scanId, scan.id))
+        .where(and(eq(findings.scanId, scan.id), inArray(findings.cveId, ids)))
         .orderBy(
           asc(cves.id),
           asc(findings.packageName),
           asc(findings.installedVersion),
           asc(findings.target),
           asc(findings.packageIdentity),
+          asc(findings.ecosystem),
         );
       type Entry = {
         id: string;
@@ -160,9 +209,8 @@ export async function imageCves(
           imageDigest: scan.imageDigest,
           platform: scan.platform,
         },
-        cves: [...grouped.values()].filter(
-          (entry) => severity === undefined || entry.severity === severity,
-        ),
+        cves: [...grouped.values()],
+        pagination: pagination(page, matching.rows.length),
       };
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
@@ -193,7 +241,7 @@ export async function cveImages(db: Database, cveId: string) {
     FROM current_findings f
     JOIN images i ON i.id = f.image_id JOIN current_scans s ON s.id = f.scan_id JOIN cves c ON c.id = f.cve_id
     WHERE f.cve_id = ${cveId}
-    ORDER BY i.name, i.tag, f.package_name, f.installed_version, f.target, f.package_identity`);
+    ORDER BY i.name, i.tag, f.package_name, f.installed_version, f.target, f.package_identity, f.ecosystem`);
   const first = result.rows[0];
   if (!first) return null;
   type Package = Omit<

@@ -3,7 +3,10 @@ import { connectDatabase } from '../db/client.js';
 import { createApp } from './app.js';
 
 const config = loadConfig();
-const { db, pool } = connectDatabase(config.databaseUrl);
+const { db, pool } = connectDatabase(
+  config.databaseUrl,
+  config.databaseQueryTimeoutMs,
+);
 const app = createApp(db, config.logLevel);
 pool.on('error', () => {
   app.log.error(

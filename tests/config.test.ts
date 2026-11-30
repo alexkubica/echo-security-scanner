@@ -37,6 +37,9 @@ describe('configuration', () => {
 
   it.each([
     ['PORT', '0'],
+    ['DATABASE_QUERY_TIMEOUT_MS', '0'],
+    ['SCAN_HISTORY_LIMIT', '0'],
+    ['SCAN_HISTORY_LIMIT', '1001'],
     ['PORT', '65536'],
     ['PORT', '3000.5'],
     ['SCAN_INTERVAL_SECONDS', '0'],

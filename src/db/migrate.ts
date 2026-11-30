@@ -4,7 +4,11 @@ import { loadConfig } from '../config.js';
 import { connectDatabase } from './client.js';
 import { seedImages } from './scans.js';
 
-const { db, pool } = connectDatabase(loadConfig().databaseUrl);
+const config = loadConfig();
+const { db, pool } = connectDatabase(
+  config.databaseUrl,
+  config.databaseQueryTimeoutMs,
+);
 try {
   await migrate(db, {
     migrationsFolder: fileURLToPath(new URL('../../drizzle', import.meta.url)),

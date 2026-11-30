@@ -24,6 +24,8 @@
     "check": "npm run typecheck && npm run format:check && npm test"
   },
   "dependencies": {
+    "@fastify/swagger": "9.9.5",
+    "@fastify/swagger-ui": "6.1.5",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "pg": "8.23.1",

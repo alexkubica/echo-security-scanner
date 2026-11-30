@@ -3,12 +3,15 @@ import pino from 'pino';
 import type { PoolClient } from 'pg';
 import { loadConfig } from '../config.js';
 import { connectDatabase } from '../db/client.js';
-import { recoverInterruptedScans } from '../db/scans.js';
+import { pruneScanHistory, recoverInterruptedScans } from '../db/scans.js';
 import { runCycle } from './cycle.js';
 
 const config = loadConfig();
 const logger = pino({ level: config.logLevel });
-const { db, pool } = connectDatabase(config.databaseUrl);
+const { db, pool } = connectDatabase(
+  config.databaseUrl,
+  config.databaseQueryTimeoutMs,
+);
 const controller = new AbortController();
 const stopForDatabaseError = (error: Error & { code?: string }) => {
   if (controller.signal.aborted) return;
@@ -32,8 +35,11 @@ try {
   if (!result.rows[0]?.locked)
     throw new Error('Another worker already owns the scanner lock');
   await recoverInterruptedScans(db);
+  await pruneScanHistory(db, config.scanHistoryLimit);
   do {
     const cycle = await runCycle(db, config, logger, controller.signal);
+    if (cycle.succeeded + cycle.failed > 0)
+      await pruneScanHistory(db, config.scanHistoryLimit);
     if (process.argv.includes('--once')) {
       if (cycle.failed > 0) process.exitCode = 1;
       break;

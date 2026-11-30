@@ -8,6 +8,13 @@
       "when": 1796028702610,
       "tag": "0000_equal_firebird",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796036086190,
+      "tag": "0001_retain_scan_reports",
+      "breakpoints": true
     }
   ]
 }

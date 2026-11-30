@@ -32,12 +32,11 @@ The first image-summary read took 48 ms, including opening the database connecti
 
 Type checking, formatting, build, 26 unit tests, and 26 PostgreSQL integration tests pass. The rebuilt Compose stack starts successfully, all five live endpoints respond, and malformed JSON returns 400. An isolated worker on `scanner_test` restarted automatically after its database lock session was terminated and acquired a new lock. Both test commands exclude a deliberately failing test placed in `work/`. The npm audit reports zero known vulnerabilities at review time.
 
-## Improvements to defer
+## Follow-up improvements
 
-- **Retention:** worth adding if the scanner will run for days or weeks. Keep the latest successful scan for every image, plus a bounded history of attempts; never delete the successful snapshot merely because a newer attempt failed.
-- **Pagination:** the global CVE response is already the largest endpoint. Add it when expanding the image set or building a UI that fetches results incrementally.
-- **Database deadlines:** connections have a five-second timeout, but queries have no explicit deadline. Add statement/lock deadlines and timeout-specific API handling before running against a shared or remote database where long locks and network stalls matter.
-- **Worker freshness:** `/health` deliberately checks only API/database availability. A worker heartbeat or stale-scan alert would be useful for unattended operation, but is unnecessary for the assignment demonstration.
+The follow-up implements the previously deferred retention, CVE pagination, and database deadlines. It also adds separate raw-report storage, generated OpenAPI/Swagger UI, and Postman examples. See `DESIGN.md` for the choices and remaining limitations, and `TASKS.md` for current verification. Performance numbers above describe the original unpaginated baseline.
+
+Still deferred: worker heartbeat or stale-scan alerts for unattended operation. `/health` checks API/database availability only. The assignment demonstration can inspect `latestAttempt` and successful scan timestamps.
 
 Keep the local pgAdmin convenience configuration local. Its automatic login and development credentials are intentional; changing it into a shared deployment would require a separate access-control decision.
 

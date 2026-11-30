@@ -4,7 +4,7 @@ import { createApp } from '../../src/api/app.js';
 import { connectDatabase } from '../../src/db/client.js';
 import { beginScan, completeScan, failScan } from '../../src/db/scans.js';
 import { images } from '../../src/db/schema.js';
-import { db, fixture } from './database.js';
+import { db, fixture, pool } from './database.js';
 
 let app: ReturnType<typeof createApp>;
 beforeEach(() => {
@@ -152,6 +152,12 @@ describe('REST API with PostgreSQL', () => {
     '/api/images/nginx/1.19/cves?severity=high',
     '/api/cves/not-a-cve/images',
     '/api/cves?unexpected=true',
+    '/api/cves?limit=0',
+    '/api/cves?limit=501',
+    '/api/cves?offset=-1',
+    '/api/cves?offset=1000001',
+    '/api/cves?limit=1.5',
+    '/api/images/nginx/1.19/cves?limit=nope',
   ])('rejects invalid inputs: %s', async (url) => {
     expect((await app.inject(url)).statusCode).toBe(400);
   });
@@ -163,5 +169,123 @@ describe('REST API with PostgreSQL', () => {
     expect(
       (await app.inject('/api/cves/CVE-2000-0001/images')).statusCode,
     ).toBe(404);
+  });
+});
+
+describe('pagination and API discovery', () => {
+  it('pages distinct CVEs after severity aggregation and keeps each CVE package list intact', async () => {
+    const base = fixture.findings[0]!;
+    await scan('nginx', {
+      ...fixture,
+      findings: [
+        { ...base, cveId: 'CVE-2026-0003', severity: 'HIGH' },
+        { ...base, cveId: 'CVE-2026-0001', severity: 'HIGH' },
+        {
+          ...base,
+          cveId: 'CVE-2026-0001',
+          packageIdentity: 'second',
+          severity: 'LOW',
+        },
+        { ...base, cveId: 'CVE-2026-0002', severity: 'LOW' },
+      ],
+    });
+    for (const route of ['/api/cves', '/api/images/nginx/1.19/cves']) {
+      const first = (await app.inject(`${route}?severity=HIGH&limit=1`)).json();
+      expect(first.cves.map((c: { id: string }) => c.id)).toEqual([
+        'CVE-2026-0001',
+      ]);
+      expect(first.pagination).toEqual({
+        limit: 1,
+        offset: 0,
+        total: 2,
+        nextOffset: 1,
+      });
+      if (route.includes('/images/'))
+        expect(first.cves[0].packages).toHaveLength(2);
+      const second = (
+        await app.inject(`${route}?severity=HIGH&limit=1&offset=1`)
+      ).json();
+      expect(second.cves.map((c: { id: string }) => c.id)).toEqual([
+        'CVE-2026-0003',
+      ]);
+      expect(second.pagination).toEqual({
+        limit: 1,
+        offset: 1,
+        total: 2,
+        nextOffset: null,
+      });
+      const beyond = (
+        await app.inject(`${route}?severity=HIGH&limit=1&offset=20`)
+      ).json();
+      expect(beyond).toMatchObject({
+        cves: [],
+        pagination: { total: 2, nextOffset: null },
+      });
+    }
+  });
+
+  it('returns explicit empty pagination for unscanned and clean images', async () => {
+    const page = { limit: 100, offset: 0, total: 0, nextOffset: null };
+    expect((await app.inject('/api/cves')).json()).toEqual({
+      cves: [],
+      pagination: page,
+    });
+    expect(
+      (await app.inject('/api/images/nginx/1.19/cves')).json(),
+    ).toMatchObject({ scan: null, cves: [], pagination: page });
+    await scan('nginx', { imageDigest: null, findings: [] });
+    expect(
+      (await app.inject('/api/images/nginx/1.19/cves')).json(),
+    ).toMatchObject({ cves: [], pagination: page });
+  });
+
+  it('serves Swagger and a generated OpenAPI document covering all five endpoints', async () => {
+    const response = await app.inject('/docs/json');
+    expect(response.statusCode).toBe(200);
+    const spec = response.json();
+    expect(spec.openapi).toBe('3.0.3');
+    expect(Object.keys(spec.paths).sort()).toEqual(
+      [
+        '/health',
+        '/api/images',
+        '/api/cves',
+        '/api/images/{image_name}/{tag}/cves',
+        '/api/cves/{cve_id}/images',
+      ].sort(),
+    );
+    for (const path of Object.values(spec.paths) as {
+      get: { responses: Record<string, unknown> };
+    }[]) {
+      expect(path.get.responses['200']).toBeDefined();
+      expect(path.get.responses['503']).toBeDefined();
+    }
+    expect(
+      spec.paths['/api/cves'].get.parameters.map(
+        (p: { name: string }) => p.name,
+      ),
+    ).toEqual(expect.arrayContaining(['severity', 'limit', 'offset']));
+    expect((await app.inject('/docs/')).body).toContain('swagger-ui');
+  });
+
+  it('cancels slow database statements and returns 503 for lock timeouts', async () => {
+    const limited = connectDatabase(process.env.TEST_DATABASE_URL!, 100);
+    const limitedApp = createApp(limited.db, 'silent');
+    const blocker = await pool.connect();
+    try {
+      await expect(
+        limited.pool.query('SELECT pg_sleep(1)'),
+      ).rejects.toMatchObject({ code: '57014' });
+      expect((await limited.pool.query('SELECT 1 AS ok')).rows[0].ok).toBe(1);
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE images IN ACCESS EXCLUSIVE MODE');
+      const response = await limitedApp.inject('/api/images');
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ error: 'Database unavailable' });
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+      await limitedApp.close();
+      await limited.pool.end();
+    }
   });
 });

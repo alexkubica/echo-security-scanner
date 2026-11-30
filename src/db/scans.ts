@@ -1,7 +1,7 @@
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { assignedImages, type ScanResult } from '../domain.js';
 import type { Database } from './client.js';
-import { cves, findings, images, scanRuns } from './schema.js';
+import { cves, findings, images, scanReports, scanRuns } from './schema.js';
 
 export async function seedImages(db: Database) {
   await db.insert(images).values(assignedImages).onConflictDoNothing();
@@ -51,6 +51,11 @@ export async function completeScan(
     if (!scan || scan.status !== 'running')
       throw new Error('Scan is not running');
 
+    if (result.rawReport !== undefined)
+      await tx
+        .insert(scanReports)
+        .values({ scanId, content: result.rawReport });
+
     const byCve = new Map<string, typeof cves.$inferInsert>();
     for (const finding of result.findings) {
       const previous = byCve.get(finding.cveId);
@@ -95,15 +100,49 @@ export async function completeScan(
   });
 }
 
-export async function failScan(db: Database, scanId: string, error: string) {
-  await db
-    .update(scanRuns)
-    .set({
-      status: 'failed',
-      finishedAt: new Date(),
-      error: error.slice(0, 2000),
-    })
-    .where(and(eq(scanRuns.id, scanId), eq(scanRuns.status, 'running')));
+export async function failScan(
+  db: Database,
+  scanId: string,
+  error: string,
+  rawReport?: string,
+) {
+  await db.transaction(async (tx) => {
+    const changed = await tx
+      .update(scanRuns)
+      .set({
+        status: 'failed',
+        finishedAt: new Date(),
+        error: error.slice(0, 2000),
+      })
+      .where(and(eq(scanRuns.id, scanId), eq(scanRuns.status, 'running')))
+      .returning({ id: scanRuns.id });
+    if (changed.length && rawReport !== undefined)
+      await tx.insert(scanReports).values({ scanId, content: rawReport });
+  });
+}
+
+/** Call under the single-worker lock. Always retain current results and running work. */
+export async function pruneScanHistory(db: Database, keep: number) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      WITH ranked AS (
+        SELECT id, row_number() OVER (
+          PARTITION BY image_id ORDER BY started_at DESC, id DESC
+        ) AS position FROM scan_runs WHERE status <> 'running'
+      ), current_scans AS (
+        SELECT DISTINCT ON (image_id) id FROM scan_runs WHERE status = 'succeeded'
+        ORDER BY image_id, started_at DESC, id DESC
+      )
+      DELETE FROM scan_runs WHERE id IN (
+        SELECT id FROM ranked WHERE position > ${keep}
+      ) AND id NOT IN (SELECT id FROM current_scans)
+    `);
+    await tx.execute(sql`
+      DELETE FROM cves c WHERE NOT EXISTS (
+        SELECT 1 FROM findings f WHERE f.cve_id = c.id
+      )
+    `);
+  });
 }
 
 /** Call only after obtaining the single-worker lock. */

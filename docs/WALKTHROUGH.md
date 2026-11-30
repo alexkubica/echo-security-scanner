@@ -20,7 +20,10 @@ Use the diagram in `DESIGN.md`. Explain why CVE identity and a package finding a
 - Wait for the first successful scan and inspect image status.
 - List images and severity counts.
 - Pick an actual CVE from the output and retrieve its affected images and packages.
-- Demonstrate a severity filter.
+- Open `/docs/`, execute a severity filter, and inspect the generated response schema.
+- Request `limit=1` on a CVE list and follow `nextOffset`; explain why all packages stay with each CVE.
+- Run the Postman collection, which captures a live CVE for reverse lookup.
+- Inspect one `scan_reports` row in pgAdmin and explain its relationship to normalized findings.
 
 Use the commands in [README.md](../README.md). `GET /api/images/alpine/3.12/cves` provides a compact example; [the captured response](examples/alpine-cves.json) shows the exact fields. Select a CVE from the live results for reverse lookup rather than relying on a fixed sample ID.
 
@@ -45,9 +48,11 @@ TEST_DATABASE_URL=postgresql://scanner:scanner@localhost:5432/scanner_test \
 
 - Why PostgreSQL and a small API framework fit these queries.
 - Why a single worker and bounded concurrency are sufficient here.
-- What would require a broker, leases, workflow engine, retention policy, or analytical database.
+- What would require a broker, leases, workflow engine, longer archival retention, or analytical database.
 - How image tags, platforms, and vulnerability-database updates affect reproducibility.
 - Why unknown results are different from zero vulnerabilities.
+- Why offset pagination is sufficient here, and how cross-request snapshots could improve consistency at larger scale.
+- Why raw reports use a separate text table, and why retention must preserve an old successful scan through repeated failures.
 
 ## 7. Be candid about the process
 

@@ -1,0 +1,293 @@
+{
+  "info": {
+    "name": "Echo Security Scanner",
+    "description": "Local home-assignment API examples. Start Compose and wait for a successful scan, then run in order. No credentials required. The OpenAPI contract is served at /docs/json.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "imageName",
+      "value": "nginx",
+      "type": "string"
+    },
+    {
+      "key": "imageTag",
+      "value": "1.19",
+      "type": "string"
+    },
+    {
+      "key": "limit",
+      "value": "25",
+      "type": "string"
+    },
+    {
+      "key": "nextOffset",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "cveId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/health",
+        "description": "API and PostgreSQL readiness."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Database is up\", () => pm.expect(pm.response.json().database).to.eql(\"up\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Assigned images",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/images",
+        "description": "Ten assigned images, current CVE counts, and latest attempt status."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"All ten images are present\", () => pm.expect(pm.response.json().images).to.have.lengthOf(10));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Current CVEs \u2014 first page",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/cves?limit={{limit}}&offset=0",
+        "description": "Run this before reverse lookup. Captures a live CVE ID and the next offset from the response."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.collectionVariables.unset(\"cveId\");"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test(\"Page stays within limit\", () => pm.expect(body.cves.length).to.be.at.most(Number(pm.collectionVariables.get(\"limit\"))));",
+              "if (body.cves.length) pm.collectionVariables.set(\"cveId\", body.cves[0].id);",
+              "pm.collectionVariables.set(\"nextOffset\", body.pagination.nextOffset ?? 0);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Current CVEs \u2014 next page",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/cves?limit={{limit}}&offset={{nextOffset}}",
+        "description": "Uses the next offset from the first-page request (zero when no next page exists)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Critical CVEs",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/cves?severity=CRITICAL&limit={{limit}}",
+        "description": "Highest severity across all current images."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Only CRITICAL CVEs\", () => pm.expect(pm.response.json().cves.every(c => c.severity === \"CRITICAL\")).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Image CVEs",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/images/{{imageName}}/{{imageTag}}/cves?limit={{limit}}",
+        "description": "All packages belonging to each paginated CVE remain together."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Image matches\", () => pm.expect(pm.response.json().image.name).to.eql(pm.collectionVariables.get(\"imageName\")));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "High-severity image CVEs",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/images/{{imageName}}/{{imageTag}}/cves?severity=HIGH&limit={{limit}}",
+        "description": "Highest severity within the selected image; packages retain their own observed severities."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Only HIGH CVEs\", () => pm.expect(pm.response.json().cves.every(c => c.severity === \"HIGH\")).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Images affected by a live CVE",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/cves/{{cveId}}/images",
+        "description": "Uses the ID captured from current CVEs. Skips when no CVEs are available yet."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get(\"cveId\")) pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"CVE matches\", () => pm.expect(pm.response.json().cve.id).to.eql(pm.collectionVariables.get(\"cveId\")));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invalid severity \u2014 expected 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/cves?severity=invalid",
+        "description": "Demonstrates validation without changing application data."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Generic validation error\", () => pm.expect(pm.response.json().error).to.eql(\"Invalid request parameters\"));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

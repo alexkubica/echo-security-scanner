@@ -1,14 +1,31 @@
 import Fastify from 'fastify';
+import swagger from '@fastify/swagger';
+import swaggerUI from '@fastify/swagger-ui';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { cveImages, imageCves, listCves, listImages } from '../db/queries.js';
-import { severities, type Severity } from '../domain.js';
+import {
+  cveImages,
+  imageCves,
+  listCves,
+  listImages,
+  type Page,
+} from '../db/queries.js';
+import type { Severity } from '../domain.js';
+import {
+  pageQuery,
+  imageParams,
+  cveParams,
+  commonErrors,
+  notFound,
+  healthResponse,
+  unhealthyResponse,
+  imagesResponse,
+  cvesResponse,
+  imageCvesResponse,
+  cveImagesResponse,
+} from './schemas.js';
 
-const severityQuery = {
-  type: 'object',
-  additionalProperties: false,
-  properties: { severity: { type: 'string', enum: severities } },
-};
+type CveQuery = Page & { severity?: Severity };
 
 export function createApp(db: Database, logLevel = 'info') {
   const app = Fastify({
@@ -39,92 +56,137 @@ export function createApp(db: Database, logLevel = 'info') {
         '57P02',
         '57P03',
         '53300',
+        'QUERY_TIMEOUT',
+        '57014', // statement timeout
+        '55P03', // lock timeout
       ].includes(code ?? '');
     return reply.code(unavailable ? 503 : 500).send({
       error: unavailable ? 'Database unavailable' : 'Internal server error',
     });
   });
 
-  app.get('/health', async (_request, reply) => {
-    try {
-      await db.execute(sql`SELECT 1`);
-      return { status: 'ok', database: 'up' };
-    } catch {
-      return reply.code(503).send({ status: 'unavailable', database: 'down' });
-    }
+  app.register(swagger, {
+    openapi: {
+      openapi: '3.0.3',
+      info: {
+        title: 'Echo Container Security Scanner',
+        version: '0.1.0',
+        description:
+          'My solution to the Echo backend home assignment. Results use the latest successful scan of each assigned image. Failed attempts preserve previous results. No authentication is required for this local demo.',
+      },
+      servers: [{ url: '/' }],
+      tags: [{ name: 'Health' }, { name: 'Images' }, { name: 'CVEs' }],
+    },
   });
-  app.get('/api/images', async () => ({ images: await listImages(db) }));
-  app.get<{ Querystring: { severity?: Severity } }>(
-    '/api/cves',
-    { schema: { querystring: severityQuery } },
-    async (request) => ({ cves: await listCves(db, request.query.severity) }),
-  );
-  app.get<{
-    Params: { image_name: string; tag: string };
-    Querystring: { severity?: Severity };
-  }>(
-    '/api/images/:image_name/:tag/cves',
-    {
-      schema: {
-        querystring: severityQuery,
-        params: {
-          type: 'object',
-          required: ['image_name', 'tag'],
-          properties: {
-            image_name: {
-              type: 'string',
-              pattern: '^[a-z0-9][a-z0-9._-]*$',
-              maxLength: 128,
-            },
-            tag: {
-              type: 'string',
-              pattern: '^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$',
-              maxLength: 128,
-            },
-          },
+  app.register(swaggerUI, {
+    routePrefix: '/docs',
+    staticCSP: true,
+    uiConfig: { docExpansion: 'list', deepLinking: true },
+  });
+  // Register after Swagger installs its route hook so the spec includes every endpoint.
+  app.register(async (routes) => {
+    routes.get(
+      '/health',
+      {
+        schema: {
+          summary: 'Check API and database health',
+          tags: ['Health'],
+          response: { 200: healthResponse, 503: unhealthyResponse },
         },
       },
-    },
-    async (request, reply) => {
-      const result = await imageCves(
-        db,
-        request.params.image_name,
-        request.params.tag,
-        request.query.severity,
-      );
-      return result ?? reply.code(404).send({ error: 'Image not found' });
-    },
-  );
-  app.get<{ Params: { cve_id: string } }>(
-    '/api/cves/:cve_id/images',
-    {
-      schema: {
-        params: {
-          type: 'object',
-          required: ['cve_id'],
-          properties: {
-            cve_id: {
-              type: 'string',
-              pattern: '^CVE-[0-9]{4}-[0-9]{4,}$',
-              maxLength: 64,
-            },
-          },
+      async (_request, reply) => {
+        try {
+          await db.execute(sql`SELECT 1`);
+          return { status: 'ok', database: 'up' };
+        } catch {
+          return reply
+            .code(503)
+            .send({ status: 'unavailable', database: 'down' });
+        }
+      },
+    );
+    routes.get(
+      '/api/images',
+      {
+        schema: {
+          summary: 'List the ten assigned images',
+          tags: ['Images'],
+          description:
+            'Counts are distinct CVEs grouped by their highest package severity. Null scan/counts mean never successfully scanned; zero means a successful clean scan. latestAttempt exposes failures or running work independently of current results.',
+          response: { 200: imagesResponse, ...commonErrors },
         },
       },
-    },
-    async (request, reply) => {
-      const result = await cveImages(db, request.params.cve_id);
-      return (
-        result ??
-        reply.code(404).send({ error: 'CVE not found in current scans' })
-      );
-    },
-  );
+      async () => ({ images: await listImages(db) }),
+    );
+    routes.get<{ Querystring: CveQuery }>(
+      '/api/cves',
+      {
+        schema: {
+          summary: 'List unique current CVEs',
+          tags: ['CVEs'],
+          description:
+            'Filter by highest severity across all current images, then paginate distinct CVEs in ascending ID order. Each request uses a consistent database snapshot; rescans may change results between requests.',
+          querystring: pageQuery,
+          response: { 200: cvesResponse, ...commonErrors },
+        },
+      },
+      async (request) => listCves(db, request.query.severity, request.query),
+    );
+    routes.get<{
+      Params: { image_name: string; tag: string };
+      Querystring: CveQuery;
+    }>(
+      '/api/images/:image_name/:tag/cves',
+      {
+        schema: {
+          summary: 'List current CVEs for an image',
+          tags: ['Images'],
+          description:
+            'Filter by highest severity within this image, then paginate CVEs. Each CVE retains all affected packages, including packages with a lower severity. An unscanned image returns scan: null and an empty page.',
+          querystring: pageQuery,
+          params: imageParams,
+          response: { 200: imageCvesResponse, ...commonErrors, 404: notFound },
+        },
+      },
+      async (request, reply) => {
+        const result = await imageCves(
+          db,
+          request.params.image_name,
+          request.params.tag,
+          request.query.severity,
+          request.query,
+        );
+        return result ?? reply.code(404).send({ error: 'Image not found' });
+      },
+    );
+    routes.get<{ Params: { cve_id: string } }>(
+      '/api/cves/:cve_id/images',
+      {
+        schema: {
+          summary: 'Find images affected by a CVE',
+          tags: ['CVEs'],
+          description:
+            'All current affected images and their package occurrences. At most ten images; no pagination is needed.',
+          params: cveParams,
+          response: { 200: cveImagesResponse, ...commonErrors, 404: notFound },
+        },
+      },
+      async (request, reply) => {
+        const result = await cveImages(db, request.params.cve_id);
+        return (
+          result ??
+          reply.code(404).send({ error: 'CVE not found in current scans' })
+        );
+      },
+    );
+  });
   return app;
 }
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== 'object') return undefined;
+  if (error instanceof Error && error.message === 'Query read timeout')
+    return 'QUERY_TIMEOUT';
   if ('code' in error && typeof error.code === 'string') return error.code;
   return 'cause' in error ? errorCode(error.cause) : undefined;
 }

@@ -1,17 +1,36 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { Config } from '../config.js';
+import type { ScanResult } from '../domain.js';
 import { parseReport } from './parse-report.js';
+
+const maxReportBytes = 25 * 1024 * 1024;
+
+export class ScanError extends Error {
+  constructor(
+    message: string,
+    public readonly rawReport?: string,
+  ) {
+    super(message);
+    this.name = 'ScanError';
+  }
+}
+
+async function readReport(path: string) {
+  if ((await stat(path)).size > maxReportBytes)
+    throw new Error('Trivy report exceeds the 25 MiB storage limit');
+  return readFile(path, 'utf8');
+}
 
 export async function scanImage(
   reference: string,
   config: Config,
   signal: AbortSignal,
   logger: Logger,
-) {
+): Promise<ScanResult> {
   const directory = await mkdtemp(join(tmpdir(), 'echo-scan-'));
   const output = join(directory, 'report.json');
   try {
@@ -42,7 +61,16 @@ export async function scanImage(
       signal,
       logger,
     );
-    return parseReport(JSON.parse(await readFile(output, 'utf8')));
+    const rawReport = await readReport(output);
+    return { ...parseReport(JSON.parse(rawReport)), rawReport };
+  } catch (error) {
+    // The process has stopped, so a partial or malformed report is safe to inspect.
+    // Missing/oversized reports are not retained; the original failure is preserved.
+    const rawReport = await readReport(output).catch(() => undefined);
+    throw new ScanError(
+      error instanceof Error ? error.message : 'Unknown scanner failure',
+      rawReport,
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

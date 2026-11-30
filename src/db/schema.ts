@@ -65,6 +65,14 @@ export const cves = pgTable('cves', {
   description: text('description').notNull(),
 });
 
+// Separate from queryable findings; text preserves even a malformed JSON report.
+export const scanReports = pgTable('scan_reports', {
+  scanId: uuid('scan_id')
+    .primaryKey()
+    .references(() => scanRuns.id, { onDelete: 'cascade' }),
+  content: text('content').notNull(),
+});
+
 export const findings = pgTable(
   'findings',
   {

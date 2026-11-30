@@ -51,7 +51,21 @@ Context: a failed or partial scan must not erase valid vulnerability data.
 
 Decision: create a scan attempt before running Trivy. Save its complete findings and publish the successful scan in one short transaction after scanning. Queries use the latest successful scan per image. Failures retain previous results and expose the failed attempt separately.
 
-Consequences: never-scanned images are distinguishable from successful scans with zero CVEs. Historical attempts support debugging; retention is an explicit small-scale limitation.
+Consequences: never-scanned images are distinguishable from successful scans with zero CVEs. Historical attempts support debugging; a bounded retention policy always preserves the latest successful scan.
+
+### 4. Small API tooling and bounded history
+
+Decision: generate OpenAPI and Swagger UI from Fastify route schemas, and provide a small Postman collection. Swagger serves as the interactive API viewer. Avoid maintaining a separate custom frontend.
+
+Decision: add bounded limit/offset pagination to the two CVE list routes after severity aggregation. A repeatable-read transaction keeps each page consistent; stable cross-request snapshots and keyset pagination are deferred. At this scale, the image query can count a small list of matching CVE IDs in memory, while only loading complete packages for the requested page.
+
+Decision: store the original Trivy report as text in a separate one-to-zero-or-one `scan_reports` table. Text preserves malformed JSON for diagnosis; normalized tables remain the query model. A report is capped at 25 MiB before loading/storing, and temporary output is removed. The cap bounds retained reports and parsing memory, not the temporary file while Trivy is writing it. Use the database rather than introducing object storage; no JSON index is needed because raw content is not queried by the API.
+
+Decision: retain the newest ten completed attempts per image by default, plus its latest successful scan and running work. Cleanup runs under the worker's singleton lock at startup and after work; foreign-key cascades remove findings and raw reports. Remove CVE metadata only when no retained finding references it. The limit is configurable; report retention is not an archival guarantee.
+
+Decision: set a configurable 30-second PostgreSQL statement timeout, a lock wait capped at five seconds, and a client fallback five seconds after the statement deadline. Connections retain their five-second timeout. This bounds individual queries, not total multi-statement transaction duration. Known database timeouts return `503`.
+
+Existing indexes already cover the measured access paths; no extra indexes, caches, brokers, or infrastructure are justified by the current workload.
 
 ## Data semantics to preserve
 
@@ -77,6 +91,7 @@ erDiagram
     images ||--o{ scan_runs : has
     scan_runs ||--o{ findings : contains
     cves ||--o{ findings : describes
+    scan_runs ||--o| scan_reports : preserves
 
     images {
         uuid id PK
@@ -93,6 +108,10 @@ erDiagram
         text error
         text image_digest
         text platform
+    }
+    scan_reports {
+        uuid scan_id PK,FK
+        text content
     }
     cves {
         text id PK
@@ -116,6 +135,7 @@ erDiagram
 
 - `images`: unique `(name, tag)`; seed the exact assignment list idempotently. Scheduling state belongs here.
 - `scan_runs`: transitions from `running` to `succeeded` or `failed`; completed attempts have a finish timestamp. Failed attempts contain a bounded error message. Select the latest successful run per image for vulnerability queries, and the latest attempt separately for status.
+- `scan_reports`: original report text, keyed by scan ID with cascade deletion. Saved atomically with scan completion/failure when readable and within the limit. Legacy attempts are not backfilled; failed processes without output have no report.
 - `cves`: canonical CVE identity and descriptive metadata. New nonempty text updates the shared metadata; omitted titles or descriptions preserve known values, including across package findings in one report. Effective severity is derived from findings in the requested scope rather than stored as a global mutable value.
 - `findings`: one CVE affecting one package occurrence in one scan. Fixed version and severity source may be absent. Package identity combines Trivy's UID (falling back to package ID/PURL), package name, installed version, and package path. Uniqueness includes scan, CVE, ecosystem, target, and package identity.
 - Indexes support image/tag lookup, latest scans per image, findings by scan, and findings by CVE. A partial unique index prevents two running scans for an image.
@@ -132,7 +152,7 @@ erDiagram
 
 ## Deliberate limitations
 
-The initial service is local, unauthenticated, and configured for ten public images. No horizontal worker scaling, historical-results API, pagination, or retention automation. Scan history grows over time. These limitations should stay explicit rather than being hidden behind unused abstractions.
+The initial service is local, unauthenticated, and configured for ten public images. No horizontal worker scaling, historical-results API, custom frontend, or stable pagination snapshots across requests. History is intentionally bounded; export reports that need longer-term preservation. These limitations should stay explicit rather than being hidden behind unused abstractions.
 
 Only identifiers matching the CVE format are returned; vendor-only advisory IDs are excluded from this assignment's CVE endpoints. Trivy emits end-of-life/coverage warnings for several assigned images. A successful scan with no reported CVEs does not prove the image is vulnerability-free.
 

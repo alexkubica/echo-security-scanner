@@ -8,6 +8,13 @@ const environmentSchema = z.object({
   }, 'Must be a PostgreSQL connection URL'),
   HOST: z.string().trim().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+  DATABASE_QUERY_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(300_000)
+    .default(30_000),
+  SCAN_HISTORY_LIMIT: z.coerce.number().int().min(1).max(1000).default(10),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
@@ -45,6 +52,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
   const value = result.data;
   return {
     databaseUrl: value.DATABASE_URL,
+    databaseQueryTimeoutMs: value.DATABASE_QUERY_TIMEOUT_MS,
+    scanHistoryLimit: value.SCAN_HISTORY_LIMIT,
     host: value.HOST,
     port: value.PORT,
     logLevel: value.LOG_LEVEL,

@@ -22,7 +22,7 @@ docker compose logs -f worker
 
 Compose starts PostgreSQL, applies migrations, seeds the ten images, then starts the API and worker. It also starts pgAdmin for browsing the database at `http://localhost:5050`. The worker includes Trivy and runs without a Docker socket. PostgreSQL data, the Trivy cache, and pgAdmin settings use named volumes.
 
-The API is at `http://localhost:3000`. The first scans can take several minutes while Trivy downloads vulnerability databases and images. `/health` reports API/database readiness; use `/api/images` or worker logs for scan progress. Counts are `null` until an image has a successful scan.
+The API is at `http://localhost:3000`. Open [Swagger UI](http://localhost:3000/docs/) to browse and execute all five endpoints; [OpenAPI JSON](http://localhost:3000/docs/json) is generated from the same route schemas used by the API. The first scans can take several minutes while Trivy downloads vulnerability databases and images. `/health` reports API/database readiness; use `/api/images` or worker logs for scan progress. Counts are `null` until an image has a successful scan.
 
 ```sh
 docker compose down # stop services and retain data/cache
@@ -42,7 +42,7 @@ docker compose up -d --wait db pgadmin
 
 Open [pgAdmin](http://localhost:5050) and expand **Local development → Echo Scanner** in the object explorer. No login or password entry is needed: pgAdmin uses desktop mode, and the preconfigured server supplies the local database password automatically.
 
-Browse **Databases → scanner → Schemas → public → Tables** to find `images`, `scan_runs`, `cves`, and `findings`. Right-click a table and select **View/Edit Data → First 100 Rows**, or open **Query Tool** on the `scanner` database and run:
+Browse **Databases → scanner → Schemas → public → Tables** to find `images`, `scan_runs`, `scan_reports`, `cves`, and `findings`. Right-click a table and select **View/Edit Data → First 100 Rows**, or open **Query Tool** on the `scanner` database and run:
 
 ```sql
 SELECT name, tag, next_scan_at
@@ -94,6 +94,32 @@ Use these settings for a PostgreSQL connection from your computer:
 
 Inside Compose, the hostname is `db` and the port is always `5432`; this is what the bundled pgAdmin uses. The integration test database is `scanner_test` after you create it using the test setup below.
 
+### Inspect original Trivy reports
+
+`scan_reports` holds the original report text separately from normalized findings, linked by `scan_id`. In pgAdmin, join it to `scan_runs` to inspect a specific attempt:
+
+```sql
+SELECT s.id, i.name, i.tag, s.status, s.finished_at,
+       octet_length(r.content) AS report_bytes
+FROM scan_runs s
+JOIN images i ON i.id = s.image_id
+JOIN scan_reports r ON r.scan_id = s.id
+ORDER BY s.started_at DESC;
+```
+
+To export a report, replace the example UUID with an ID from that query:
+
+```sh
+mkdir -p work
+SCAN_ID=00000000-0000-0000-0000-000000000000
+docker compose exec -T db psql -U scanner -d scanner -At \
+  -c "SELECT content FROM scan_reports WHERE scan_id = '$SCAN_ID'::uuid" > work/trivy-report.json
+```
+
+Reports are retained for successful scans and failures that produced a readable output file, including malformed JSON. Reports larger than 25 MiB fail the scan and are not stored; temporary output is removed. Existing attempts are not backfilled. Raw reports are not included in API responses.
+
+The worker prunes history on startup and after a scan cycle: keep the newest `SCAN_HISTORY_LIMIT` completed attempts **per image** (default 10), plus its latest successful scan if older, and all running work. Related findings/reports and unreferenced CVE metadata are removed together. Export a report before it falls outside this window if you need it for the interview.
+
 ## Native development
 
 From the repository directory:
@@ -119,17 +145,19 @@ Stop containerized API/worker processes before running their native counterparts
 
 Keep `.env` local; `.env.example` contains development defaults only. Startup validates configuration without including connection credentials in validation errors.
 
-| Variable                | Default / requirement         | Purpose                                                    |
-| ----------------------- | ----------------------------- | ---------------------------------------------------------- |
-| `DATABASE_URL`          | Required for native processes | PostgreSQL connection; Compose supplies its internal URL.  |
-| `HOST` / `PORT`         | `127.0.0.1` / `3000`          | Native API listener; containers listen on `0.0.0.0:3000`.  |
-| `LOG_LEVEL`             | `info`                        | Structured log verbosity.                                  |
-| `SCAN_INTERVAL_SECONDS` | `900`                         | 15-minute cadence; can be shortened for development.       |
-| `SCAN_TIMEOUT_SECONDS`  | `300`                         | Per-attempt timeout.                                       |
-| `SCAN_PLATFORM`         | `linux/amd64`                 | Target platform, independent of the host architecture.     |
-| `TRIVY_PATH`            | `trivy`                       | Native scanner executable.                                 |
-| `TRIVY_CACHE_DIR`       | `.cache/trivy`                | Native cache; Compose uses its named volume.               |
-| `DB_PORT`               | `5432`                        | Compose database host port; update native URLs if changed. |
+| Variable                    | Default / requirement         | Purpose                                                                                         |
+| --------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`              | Required for native processes | PostgreSQL connection; Compose supplies its internal URL.                                       |
+| `HOST` / `PORT`             | `127.0.0.1` / `3000`          | Native API listener; containers listen on `0.0.0.0:3000`.                                       |
+| `DATABASE_QUERY_TIMEOUT_MS` | `30000`                       | PostgreSQL statement deadline; lock waits cap at 5 seconds, client fallback is 5 seconds later. |
+| `SCAN_HISTORY_LIMIT`        | `10`                          | Newest completed attempts to retain per image (1–1000), plus the latest successful scan.        |
+| `LOG_LEVEL`                 | `info`                        | Structured log verbosity.                                                                       |
+| `SCAN_INTERVAL_SECONDS`     | `900`                         | 15-minute cadence; can be shortened for development.                                            |
+| `SCAN_TIMEOUT_SECONDS`      | `300`                         | Per-attempt timeout.                                                                            |
+| `SCAN_PLATFORM`             | `linux/amd64`                 | Target platform, independent of the host architecture.                                          |
+| `TRIVY_PATH`                | `trivy`                       | Native scanner executable.                                                                      |
+| `TRIVY_CACHE_DIR`           | `.cache/trivy`                | Native cache; Compose uses its named volume.                                                    |
+| `DB_PORT`                   | `5432`                        | Compose database host port; update native URLs if changed.                                      |
 
 ## Tests and migrations
 
@@ -140,7 +168,7 @@ docker compose exec -T db createdb -U scanner scanner_test # once
 TEST_DATABASE_URL=postgresql://scanner:scanner@localhost:5432/scanner_test npm run test:integration
 ```
 
-Integration tests truncate only the explicitly configured test database; its name must end in `_test`. They cover rollback, failed/empty rescans, API filters and counts, database unavailability, scheduling, cancellation, and worker exclusivity. Unit tests cover configuration, report parsing, and subprocess failures/timeouts. CI runs both suites on Node 26 with PostgreSQL 17.
+Integration tests truncate only the explicitly configured test database; its name must end in `_test`. They cover rollback, failed/empty rescans, raw-report retention, pagination, API schemas/filters/counts, database deadlines and unavailability, scheduling, cancellation, and worker exclusivity. Unit tests cover configuration, report parsing, and subprocess failures/timeouts. CI runs both suites on Node 26 with PostgreSQL 17.
 
 For schema changes, edit `src/db/schema.ts`, run `npm run db:generate`, review the SQL, and apply it with `npm run db:migrate`. Commit SQL and Drizzle metadata together.
 
@@ -149,12 +177,26 @@ For schema changes, edit `src/db/schema.ts`, run `npm run db:generate`, review t
 ```sh
 curl --fail-with-body http://localhost:3000/api/images
 curl --fail-with-body 'http://localhost:3000/api/images/nginx/1.19/cves?severity=HIGH'
-curl --fail-with-body 'http://localhost:3000/api/cves?severity=CRITICAL'
+curl --fail-with-body 'http://localhost:3000/api/cves?severity=CRITICAL&limit=25&offset=0'
 curl --fail-with-body http://localhost:3000/api/cves/CVE-2022-37434/images
 curl --fail-with-body http://localhost:3000/health
 ```
 
 Choose a CVE returned by `/api/cves` for reverse lookup; examples can disappear as image tags and vulnerability databases change. See the [API contract](docs/API.md) for response semantics and errors.
+
+### Swagger and Postman
+
+- [Swagger UI](http://localhost:3000/docs/): expand an endpoint, choose **Try it out**, enter parameters, and execute. All request/response schemas and error responses are documented.
+- [OpenAPI JSON](http://localhost:3000/docs/json): import this URL directly into API clients, or save it with `curl --fail-with-body http://localhost:3000/docs/json -o work/openapi.json` after creating `work/`.
+- Import [the Postman collection](docs/postman/echo-scanner.postman_collection.json). Its `baseUrl` defaults to `http://localhost:3000`; image and page-size variables are prefilled. Run requests in order: the global CVE request captures a live `cveId` for reverse lookup and `nextOffset` for the next page. Reverse lookup skips if there are no CVEs yet.
+
+The collection contains all five endpoints, severity/page examples, and a validation-error example. Use Postman's Collection Runner, or the optional Newman CLI:
+
+```sh
+npx --yes newman@6.2.1 run docs/postman/echo-scanner.postman_collection.json
+```
+
+CVE list routes default to 100 CVEs, with a maximum of 500. Follow `pagination.nextOffset` until it is `null`; each CVE keeps its complete package list. See [API pagination](docs/API.md#pagination) for consistency limits.
 
 ## Code layout
 
@@ -172,7 +214,7 @@ Choose a CVE returned by `/api/cves` for reverse lookup; examples can disappear 
 - A worker database-connection failure is logged and exits with status 1. Compose restarts the worker after failures; it reacquires the singleton lock and recovers interrupted attempts. Native workers must be started again manually. An intentional `docker compose stop worker` remains stopped.
 - Initial downloads, registry limits, and network failures can delay scans. Failed scans retry at the next scheduled interval; scans run sequentially to avoid cache contention.
 - Several assigned images are end-of-life. Trivy logs coverage warnings; zero reported CVEs is not proof of a secure image.
-- The scanner API has no authentication, distributed queue, historical-results API, or retention automation. Scan history accumulates. pgAdmin uses automatic desktop login and is available only on localhost.
+- The scanner API has no authentication, distributed queue, or historical-results API. History is bounded by the retention policy above. pgAdmin uses automatic desktop login and is available only on localhost.
 - If a port is occupied, choose another host port as shown above. Native database URLs must match the selected database host port.
 
 ## Documentation and workflow

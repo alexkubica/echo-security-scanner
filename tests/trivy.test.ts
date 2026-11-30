@@ -21,6 +21,7 @@ beforeAll(async () => {
 const fs = require('node:fs');
 const mode = process.argv.at(-1);
 if (mode === 'hang') { setInterval(() => {}, 1000); }
+else if (mode === 'oversized') { fs.writeFileSync(process.argv[process.argv.indexOf('--output') + 1], 'x'.repeat(25 * 1024 * 1024 + 1)); }
 else if (mode === 'fail') { console.error('registry image not found'); process.exit(1); }
 else {
   const output = process.argv[process.argv.indexOf('--output') + 1];
@@ -53,13 +54,27 @@ function run(
 
 describe('Trivy subprocess boundary', () => {
   it('reads a JSON report from the output file', async () => {
-    expect(await run('empty')).toEqual({ imageDigest: null, findings: [] });
+    const result = await run('empty');
+    expect(result).toMatchObject({ imageDigest: null, findings: [] });
+    expect(JSON.parse(result.rawReport!)).toMatchObject({
+      SchemaVersion: 2,
+      Results: [],
+    });
   });
   it('surfaces a failed scanner with bounded diagnostic output', async () => {
     await expect(run('fail')).rejects.toThrow('registry image not found');
   });
-  it('rejects malformed JSON', async () => {
-    await expect(run('malformed')).rejects.toThrow();
+  it('retains malformed JSON for diagnosis', async () => {
+    await expect(run('malformed')).rejects.toMatchObject({
+      name: 'ScanError',
+      rawReport: '{oops',
+    });
+  });
+  it('rejects oversized reports without retaining them', async () => {
+    await expect(run('oversized')).rejects.toMatchObject({
+      message: 'Trivy report exceeds the 25 MiB storage limit',
+      rawReport: undefined,
+    });
   });
   it('terminates a hung scanner at its deadline', async () => {
     await expect(run('hang', undefined, 0.1)).rejects.toThrow('timed out');

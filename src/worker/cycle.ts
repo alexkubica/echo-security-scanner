@@ -2,7 +2,7 @@ import type { Logger } from 'pino';
 import type { Config } from '../config.js';
 import type { Database } from '../db/client.js';
 import { beginScan, completeScan, dueImages, failScan } from '../db/scans.js';
-import { scanImage } from '../scanner/trivy.js';
+import { ScanError, scanImage } from '../scanner/trivy.js';
 
 export async function runCycle(
   db: Database,
@@ -24,8 +24,10 @@ export async function runCycle(
       config.scanIntervalSeconds,
     );
     logger.info({ image: reference, scanId: scan.id }, 'Scan started');
+    let rawReport: string | undefined;
     try {
       const result = await scanner(reference, config, signal, logger);
+      rawReport = result.rawReport;
       await completeScan(db, scan.id, result);
       succeeded++;
       logger.info(
@@ -35,7 +37,12 @@ export async function runCycle(
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unknown scanner failure';
-      await failScan(db, scan.id, message);
+      await failScan(
+        db,
+        scan.id,
+        message,
+        error instanceof ScanError ? error.rawReport : rawReport,
+      );
       failed++;
       logger.error(
         { image: reference, scanId: scan.id, error: message.slice(0, 2000) },

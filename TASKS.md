@@ -80,6 +80,17 @@ Current milestone: assignment implementation and local verification complete. Th
 - [x] Exclude scratch tests and update deprecated CI actions.
 - [x] Verify regressions, container behavior, dependency audit, and query performance; record remaining tradeoffs in `docs/REVIEW.md`.
 
+## 8. Assignment-focused follow-up
+
+- [x] Generate OpenAPI and Swagger UI from complete request/response route schemas.
+- [x] Provide a Postman collection with all five endpoints, filters, pagination, and a live CVE capture.
+- [x] Paginate both CVE lists after severity aggregation; preserve every selected CVE's packages.
+- [x] Retain raw Trivy reports separately, including malformed output; bound report size.
+- [x] Bound scan history while preserving running work and each image's latest successful scan.
+- [x] Add database statement/lock/client deadlines and API timeout handling.
+- [x] Verify migrations, tests, live Trivy-to-database results, Swagger interactions, and Postman requests.
+- [ ] Push the verified changes to main and confirm GitHub Actions.
+
 ## Blockers and attempts
 
 - Initial environment lacked Docker/PostgreSQL/Trivy. This was resolved by installation and verified through actual scans, database tests, and Compose startup.
@@ -102,6 +113,8 @@ Current milestone: assignment implementation and local verification complete. Th
 - Automatic pgAdmin access works with the existing profile and a separate empty settings volume: no UI login, master-password prompt, or database-password entry. The fresh instance connects and displays live database activity. The existing server was updated through its properties without replacing the volume or other settings.
 
 Review verification: 26 unit tests and 26 PostgreSQL integration tests pass on Node 26, including six new regression cases. Type checks, build, formatting, and Compose validation pass. The rebuilt API serves all five endpoints and returns 400 for malformed JSON. An isolated container connected to `scanner_test` restarted after its lock session was terminated and reacquired the lock. Both test commands ignore a deliberately failing scratch test under `work/`. The npm audit reported zero known vulnerabilities. Performance observations and deferred work are in [the review](docs/REVIEW.md).
+
+Follow-up verification: 30 unit tests and 39 PostgreSQL integration tests pass on Node 26. Type checking, formatting, build, migration application, and the rebuilt Compose stack passed. All ten assigned images completed real scans with raw reports stored (about 28 KB–4.9 MB each). Swagger's browser UI executed a HIGH-severity query and its next page with HTTP 200; the generated document includes all five endpoints. Newman executed all nine Postman requests and 17 assertions successfully, including a captured live CVE reverse lookup. The npm audit reports zero known vulnerabilities. The API response fixture was refreshed with pagination metadata.
 
 ## Scope guardrails
 
