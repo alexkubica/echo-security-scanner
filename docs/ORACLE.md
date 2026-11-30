@@ -2,6 +2,8 @@
 
 Run the existing API, Trivy worker and PostgreSQL on one Ubuntu ARM VM. Caddy provides HTTPS. This is an optional interview demo; the assignment's local setup remains in the [README](../README.md).
 
+Deployment status: the configuration passed local ARM verification, including all ten scans and HTTPS. Oracle signup was rejected, so no VM or public deployment was created. These instructions remain available for an account that can provision Always Free resources.
+
 ## 1. Create the free VM
 
 Complete [Oracle Free Tier signup](https://signup.cloud.oracle.com/), including identity/card verification. Keep the account on Free Tier and choose the home region carefully: it cannot be changed later.

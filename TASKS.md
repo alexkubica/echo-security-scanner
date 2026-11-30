@@ -102,7 +102,7 @@ Current milestone: assignment implementation and local verification complete. Th
 
 ## Blockers and attempts
 
-- Oracle deployment: account signup/card verification is being completed by the user. VM provisioning and public HTTPS verification remain pending.
+- Oracle deployment is blocked: account signup was rejected after the user completed verification. No VM was provisioned. The cloud Compose configuration passed local ARM verification and CI; alternative free hosting is being evaluated. Do not mark the public deployment complete.
 
 - Initial environment lacked Docker/PostgreSQL/Trivy. This was resolved by installation and verified through actual scans, database tests, and Compose startup.
 - Resolved: Docker 29.9.3 and Trivy 0.76.2 are now available. PostgreSQL 17 runs through Compose.
