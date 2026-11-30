@@ -89,7 +89,7 @@ Current milestone: assignment implementation and local verification complete. Th
 - [x] Bound scan history while preserving running work and each image's latest successful scan.
 - [x] Add database statement/lock/client deadlines and API timeout handling.
 - [x] Verify migrations, tests, live Trivy-to-database results, Swagger interactions, and Postman requests.
-- [ ] Push the verified changes to main and confirm GitHub Actions.
+- [x] Push the verified changes to main and confirm GitHub Actions.
 
 ## Blockers and attempts
 
@@ -115,6 +115,8 @@ Current milestone: assignment implementation and local verification complete. Th
 Review verification: 26 unit tests and 26 PostgreSQL integration tests pass on Node 26, including six new regression cases. Type checks, build, formatting, and Compose validation pass. The rebuilt API serves all five endpoints and returns 400 for malformed JSON. An isolated container connected to `scanner_test` restarted after its lock session was terminated and reacquired the lock. Both test commands ignore a deliberately failing scratch test under `work/`. The npm audit reported zero known vulnerabilities. Performance observations and deferred work are in [the review](docs/REVIEW.md).
 
 Follow-up verification: 30 unit tests and 39 PostgreSQL integration tests pass on Node 26. Type checking, formatting, build, migration application, and the rebuilt Compose stack passed. All ten assigned images completed real scans with raw reports stored (about 28 KB–4.9 MB each). Swagger's browser UI executed a HIGH-severity query and its next page with HTTP 200; the generated document includes all five endpoints. Newman executed all nine Postman requests and 17 assertions successfully, including a captured live CVE reverse lookup. The npm audit reports zero known vulnerabilities. The API response fixture was refreshed with pagination metadata.
+
+Implementation commit `9ab9f09` is pushed to `main`; [its GitHub Actions run](https://github.com/alexkubica/echo-security-scanner/actions/runs/46405884237) passed all checks, build, and PostgreSQL integration tests.
 
 ## Scope guardrails
 
