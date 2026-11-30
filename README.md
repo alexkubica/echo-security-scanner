@@ -220,6 +220,7 @@ CVE list routes default to 100 CVEs, with a maximum of 500. Follow `pagination.n
 ## Documentation and workflow
 
 - [Design and schema](DESIGN.md): architecture, decisions, database diagram, and limitations.
+- [Architecture and workflows](docs/ARCHITECTURE.md): C4 context/container diagrams and decision flows for scheduling, scan completion, recovery, and API results.
 - [Interview walkthrough](docs/WALKTHROUGH.md): demonstration plan and reasoning prompts.
 - [AI usage](AI_USAGE.md): assistance, corrections, and verification limits.
 - [Code review](docs/REVIEW.md): fixed findings, measured performance, and deferred improvements.

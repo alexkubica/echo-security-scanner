@@ -12,6 +12,7 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Simplifying local pgAdmin access with desktop mode and its password command, while preserving the existing profile and PostgreSQL password authentication.
 - Implementing the agreed follow-up: generated OpenAPI/Swagger UI, Postman examples, CVE pagination, database deadlines, and raw-report/history retention with focused integration coverage.
 - Reviewing the complete project, reproducing worker exit-status bugs, accidental CVE-text erasure, and incorrect HTTP error codes before fixing them. The review also measured real query costs to avoid adding unnecessary infrastructure.
+- Translating the implemented worker and query paths into C4 context/container views and decision workflows for the interview, including crash recovery, transaction boundaries, and current-result semantics.
 
 ## Where correction was needed
 
@@ -45,6 +46,8 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 - Second-review verification: 32 unit and 42 PostgreSQL integration tests passed; type checking, formatting, build, Compose validation/rebuild, and the populated Postman run passed. An empty-database Postman run confirmed the reverse-lookup skip. New failure tests were run before fixes, then rerun after them.
 
 - Third-review verification: 32 unit and 45 PostgreSQL integration tests passed, alongside type checks, formatting, build and a rebuilt local Compose stack. The live Postman collection passed nine requests and seventeen assertions. An independent mixed-history script checked 1,636 API responses, including results after retention cleanup.
+
+- Documentation follow-up: compared five C4/workflow diagrams against the implementation, rendered and visually inspected each, corrected overlapping container-view labels, and checked 31 relative links/anchors, formatting, and TypeScript types. Renderer dependencies and previews stayed in the ignored `work/` directory.
 
 ## Limits
 

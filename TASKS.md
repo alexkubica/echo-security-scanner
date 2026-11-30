@@ -140,6 +140,14 @@ Second review verification: 32 unit tests and 42 PostgreSQL integration tests pa
 
 Third review verification: 32 unit tests and 45 PostgreSQL integration tests passed (77 total), including all three corrupt-output regressions. Type checking, formatting, build, Compose validation/rebuild, and live checks passed. Newman completed nine requests and seventeen assertions; OpenAPI still documents all five endpoints and all ten images have successful results. The independent mixed-history check passed 1,636 requests before and after retention cleanup. See `docs/REVIEW.md` for the finding and limits.
 
+## Submission diagrams
+
+- [x] Add C4 system context and container views matching the local application.
+- [x] Document decisions in startup/recovery, scan completion/failure, and image-result workflows.
+- [x] Link diagrams from the README, design document, and interview walkthrough; verify rendering and documentation formatting.
+
+Diagram verification: all five Mermaid diagrams rendered and were visually inspected; the C4 container layout was adjusted to keep labels readable. All 31 relative documentation links/anchors, formatting, type checking, and `git diff --check` passed. Changes are documentation-only; application test suites were not rerun locally. The walkthrough includes a submission checklist.
+
 ## Scope guardrails
 
 Favor reasoning over volume. One API process, one worker, and PostgreSQL are sufficient. Keep retries and scheduling understandable. Record unresolved issues and attempted fixes. Add infrastructure only when a requirement justifies it.

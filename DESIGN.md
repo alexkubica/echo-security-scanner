@@ -12,16 +12,7 @@ One TypeScript codebase has an API entry point and a worker entry point. Both us
 
 Compose also provides pgAdmin for local database inspection, with a preconfigured connection and persistent settings. Desktop mode skips the UI login, and `PGPASSWORD` supplies the Compose development password. PostgreSQL password authentication remains enabled; the pgAdmin web port is published on loopback only.
 
-```mermaid
-flowchart LR
-    Client --> API[Fastify API]
-    API --> DB[(PostgreSQL)]
-    Admin[pgAdmin local UI] --> DB
-    Worker[Scheduled worker] --> Trivy[Trivy CLI]
-    Trivy --> Registry[Container registry]
-    Trivy -->|JSON report| Worker
-    Worker --> DB
-```
+See the [C4 diagrams and decision workflows](docs/ARCHITECTURE.md) for system context, application boundaries, scan scheduling, crash recovery, and result selection.
 
 ## Decisions
 
@@ -78,7 +69,7 @@ Existing indexes already cover the measured access paths; no extra indexes, cach
 
 ## Delivery
 
-README owns prerequisites, commands, endpoint examples, and troubleshooting. This file owns decisions and the schema diagram. `TASKS.md` tracks verified progress and blockers. `AI_USAGE.md` records concrete assistance and corrections.
+README owns prerequisites, commands, endpoint examples, and troubleshooting. This file owns decisions and the schema diagram; `docs/ARCHITECTURE.md` owns the C4 views and decision workflows. `TASKS.md` tracks verified progress and blockers. `AI_USAGE.md` records concrete assistance and corrections.
 
 Before submission, demonstrate one scan end to end, a failed rescan retaining valid results, severity filtering, and the database relationships. Explain limitations and what would change at larger scale.
 
