@@ -41,9 +41,12 @@ export function retryable(error: unknown) {
       ].includes(code)
     );
   const message = error instanceof Error ? error.message : '';
-  return /timeout|timed out|ECONN|ENET|EAI_AGAIN|429|too many requests|connection|temporar|TLS handshake|5\d\d|cancelled during worker shutdown/i.test(
-    message,
-  );
+  const transientMessage =
+    /timeout|timed out|ECONN|ENET|EAI_AGAIN|too many requests|connection|temporar|TLS handshake|cancelled during worker shutdown/i;
+  // Status codes need HTTP context: a digest or image tag may contain 429/5xx.
+  const transientStatus =
+    /\b(?:HTTP(?:\/\d(?:\.\d)?)?|status(?: code)?)\s*[:=]?\s*(?:429|5\d{2})\b/i;
+  return transientMessage.test(message) || transientStatus.test(message);
 }
 
 export async function processScanJob(

@@ -1,8 +1,12 @@
 {
-  "image": { "name": "alpine", "tag": "3.12" },
+  "image": {
+    "name": "alpine",
+    "tag": "3.12",
+    "platform": "linux/amd64"
+  },
   "scan": {
-    "id": "6f876ed1-8e0c-4bdc-87ce-66e075730380",
-    "finishedAt": "2026-11-30T11:00:25.730Z",
+    "id": "78f182f0-7737-4036-bc6b-670119962d1b",
+    "finishedAt": "2026-12-02T09:16:59.299Z",
     "imageDigest": "sha256:c75ac27b49326926b803b9ed43bf088bc220d22556de1bc5f72d742c91398f69",
     "platform": "linux/amd64"
   },
@@ -25,5 +29,10 @@
       ]
     }
   ],
-  "pagination": { "limit": 100, "offset": 0, "total": 1, "nextOffset": null }
+  "pagination": {
+    "limit": 100,
+    "offset": 0,
+    "total": 1,
+    "nextOffset": null
+  }
 }

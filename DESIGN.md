@@ -52,7 +52,7 @@ If failure recording itself cannot commit, pg-boss retries the unacknowledged jo
 
 ## Decision 5: independent platform snapshots
 
-`images` describes the assigned name/tag; `scan_targets` describes the architecture-specific work. Both AMD64 and ARM64 scans may run for one image, with separate cadence, attempts, digest, retention, and current findings. Set `SCAN_PLATFORMS=linux/amd64,linux/arm64` to schedule both. The previous `SCAN_PLATFORM` setting remains the single-platform fallback.
+`images` describes the assigned name/tag; `scan_targets` describes the architecture-specific work. Both AMD64 and ARM64 scans may run for one image, with separate cadence, attempts, recorded digest, retention, and current findings. Trivy may report the same repository/index digest for both architectures; platform remains part of the identity. The live smoke check also inspected each raw report’s actual architecture. Set `SCAN_PLATFORMS=linux/amd64,linux/arm64` to schedule both. The previous `SCAN_PLATFORM` setting remains the single-platform fallback.
 
 Every vulnerability endpoint accepts `platform`, defaulting to `linux/amd64` for compatibility. Queries never combine platforms implicitly. Unsupported targets return 404 for the image detail route; a platform with no configured targets has an empty global list. Changing the configured platform list does not delete existing targets/history; previously queued jobs may finish, while new dispatches use the current list. Worker replicas should use the same configuration.
 
@@ -72,7 +72,7 @@ Writes are atomic even when CVEs/findings are inserted in 500-row batches. Sort 
 
 Store original reports as text in `scan_reports`, separate from queryable findings. This permits retaining malformed JSON. Reports above 25 MiB are rejected before loading; the temporary file can grow while Trivy writes it. PostgreSQL cannot store NUL in text: omit those raw reports and record the reason; sanitize NUL in diagnostic messages.
 
-Retain the newest `SCAN_HISTORY_LIMIT` completed attempts per image/platform (default ten), plus its latest success and running work. Cascades delete findings/reports; orphan CVE metadata is removed. Queue jobs have separate one-day completed-job retention. Queue history is operational bookkeeping, not the authoritative vulnerability result or a permanent audit log.
+Retain the newest `SCAN_HISTORY_LIMIT` completed attempts per image/platform (default ten), plus its latest success and running work. Cascades delete findings/reports; orphan CVE metadata is removed. Scan queue jobs have separate one-day completed-job retention. Queue history is operational bookkeeping, not the authoritative vulnerability result or a permanent audit log.
 
 ## Database schema
 

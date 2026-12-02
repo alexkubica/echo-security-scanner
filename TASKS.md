@@ -2,7 +2,7 @@
 
 Keep this checklist current. A checked item means implemented and verified, not merely planned.
 
-Current milestone: second attempt in progress after reviewer feedback. The original submission is preserved on `first-attempt` at `b2204ba`; the verification records below describe that version until superseded.
+Current milestone: second attempt implemented and verified after reviewer feedback. The original submission is preserved on `first-attempt` at `b2204ba`; the verification records below describe that version until superseded.
 
 ## Second attempt: managed scans and typed queries
 
@@ -16,11 +16,15 @@ Current milestone: second attempt in progress after reviewer feedback. The origi
 - [x] Preserve atomic findings, prior successful results, safe diagnostics, raw reports, and retention per target.
 - [x] Test independent workers, slow jobs, retry exhaustion, restart deduplication, crash recovery, idempotent publication, and multi-platform isolation against PostgreSQL/pg-boss.
 - [x] Update Compose, configuration, README, API/Postman examples, schema/C4/workflow diagrams, walkthrough, and AI usage.
-- [ ] Verify upgrade and fresh setup, full checks/build, live Trivy scans, API examples, pushed commits, and CI.
+- [x] Verify upgrade and fresh setup, full checks/build, live Trivy scans, API examples, pushed commits, and CI.
 
 Implemented design: keep Fastify/Drizzle/PostgreSQL; use pg-boss to manage durable jobs and ownership. A target is an image plus platform. Scheduling is independent of execution; redundant pending occurrences coalesce, retries are bounded, and the latest successful result is selected per target. A queue does not guarantee scan freshness without enough execution capacity. No cloud deployment or extra database service is needed.
 
-Second-attempt implementation verification (2026-12-02): Node 26 type checking, formatting, build, 38 unit tests, and 52 PostgreSQL integration tests pass. The suite exercises real recurring dispatch, concurrent workers, a killed claiming process, stale completion, duplicate replay, retry exhaustion, atomic scheduling rollback, platform isolation, and the earlier persistence/API regressions. All seven Mermaid diagrams rendered and were visually inspected. Compose configuration validates. Live upgrade, fresh setup, and remote CI verification are still in progress.
+Second-attempt implementation verification (2026-12-02): Node 26 type checking, formatting, build, 38 unit tests, and 52 PostgreSQL integration tests pass. The suite exercises real recurring dispatch, concurrent workers, a killed claiming process, stale completion, duplicate replay, retry exhaustion, atomic scheduling rollback, platform isolation, and the earlier persistence/API regressions. All seven Mermaid diagrams rendered and were visually inspected. Compose configuration validates. Live verification also passed: the upgrade retained all 100 original successful scans before normal retention resumed; two container workers completed all ten assigned images through managed dispatch. A separate fresh database migrated from scratch and ran simultaneous real Alpine AMD64/ARM64 scans; raw reports confirmed the actual architectures and both platforms passed all four vulnerability API queries. The temporary database was removed and the local stack returned to one worker with two slots.
+
+The live Postman collection passed nine requests and seventeen assertions. OpenAPI documents all five routes and the platform filter; all 37 local documentation links/anchors resolve. Drizzle generation reports no schema drift. The build/install audit reported zero known vulnerabilities. [Implementation CI for `3e166cc`](https://github.com/alexkubica/echo-security-scanner/actions/runs/46850376308) passed checks, build, and integration tests on GitHub.
+
+Final retry review: a regression reproduced false retries when an image digest contained `500`/`429`. HTTP-context matching fixes it; the final suite contains 46 unit tests and 52 integration tests. The API response example was refreshed from the upgraded application.
 
 ## Definition of done
 
