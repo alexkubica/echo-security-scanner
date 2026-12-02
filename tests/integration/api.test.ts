@@ -18,7 +18,7 @@ afterEach(async () => {
 async function scan(name = 'nginx', result = fixture) {
   const [image] = await db.select().from(images).where(eq(images.name, name));
   if (!image) throw new Error('Missing image');
-  const attempt = await beginScan(db, image.id, 'linux/amd64', 900);
+  const attempt = await beginScan(db, image.id, 'linux/amd64');
   await completeScan(db, attempt.id, result);
   return attempt;
 }
@@ -167,7 +167,7 @@ describe('REST API with PostgreSQL', () => {
 
   it('retains a failed rescan snapshot and replaces it with an empty successful scan', async () => {
     const first = await scan();
-    const failure = await beginScan(db, first.imageId, 'linux/amd64', 900);
+    const failure = await beginScan(db, first.imageId, 'linux/amd64');
     await failScan(db, failure.id, 'test timeout');
     const summary = (await app.inject('/api/images'))
       .json()

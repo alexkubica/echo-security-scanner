@@ -13,7 +13,7 @@ try {
   await migrate(db, {
     migrationsFolder: fileURLToPath(new URL('../../drizzle', import.meta.url)),
   });
-  await seedImages(db);
+  await seedImages(db, config.scanPlatforms);
   console.log('Migrations applied and assignment images seeded.');
 } finally {
   await pool.end();

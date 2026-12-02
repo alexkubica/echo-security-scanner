@@ -1,44 +1,62 @@
-import { and, asc, eq, lte, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import { assignedImages, type ScanResult } from '../domain.js';
-import type { Database } from './client.js';
-import { cves, findings, images, scanReports, scanRuns } from './schema.js';
+import type { DatabaseSession } from './client.js';
+import {
+  cves,
+  findings,
+  images,
+  scanTargets,
+  scanReports,
+  scanRuns,
+} from './schema.js';
 
-export async function seedImages(db: Database) {
+export async function seedImages(
+  db: DatabaseSession,
+  platforms = ['linux/amd64'],
+) {
   await db.insert(images).values(assignedImages).onConflictDoNothing();
-}
-
-export async function dueImages(db: Database, now = new Date()) {
-  return db
-    .select()
-    .from(images)
-    .where(lte(images.nextScanAt, now))
-    .orderBy(asc(images.nextScanAt), asc(images.name));
+  const allImages = await db.select({ id: images.id }).from(images);
+  await db
+    .insert(scanTargets)
+    .values(
+      allImages.flatMap(({ id }) =>
+        platforms.map((platform) => ({ imageId: id, platform })),
+      ),
+    )
+    .onConflictDoNothing();
 }
 
 export async function beginScan(
-  db: Database,
+  db: DatabaseSession,
   imageId: string,
   platform: string,
-  intervalSeconds: number,
+  job?: { id: string; retryCount: number },
 ) {
-  return db.transaction(async (tx) => {
-    const [scan] = await tx
-      .insert(scanRuns)
-      .values({ imageId, platform })
-      .returning();
-    if (!scan) throw new Error('Could not create scan attempt');
-    await tx
-      .update(images)
-      .set({
-        nextScanAt: new Date(scan.startedAt.getTime() + intervalSeconds * 1000),
-      })
-      .where(eq(images.id, imageId));
-    return scan;
-  });
+  const [scan] = await db
+    .insert(scanRuns)
+    .values({
+      imageId,
+      platform,
+      jobId: job?.id ?? null,
+      jobAttempt: job?.retryCount ?? null,
+    })
+    .returning();
+  if (!scan) throw new Error('Could not create scan attempt');
+  return scan;
 }
 
 export async function completeScan(
-  db: Database,
+  db: DatabaseSession,
   scanId: string,
   result: ScanResult,
 ) {
@@ -65,7 +83,10 @@ export async function completeScan(
         description: finding.description || previous?.description || '',
       });
     }
-    const uniqueCves = [...byCve.values()];
+    // Consistent lock order avoids deadlocks when workers upsert shared CVEs.
+    const uniqueCves = [...byCve.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
 
     // Bound each statement's parameter count for large reports.
     for (let offset = 0; offset < uniqueCves.length; offset += 500) {
@@ -101,7 +122,7 @@ export async function completeScan(
 }
 
 export async function failScan(
-  db: Database,
+  db: DatabaseSession,
   scanId: string,
   error: string,
   rawReport?: string,
@@ -128,47 +149,59 @@ export async function failScan(
   });
 }
 
-/** Call under the single-worker lock. Always retain current results and running work. */
-export async function pruneScanHistory(db: Database, keep: number) {
+/** Preserve each platform's current snapshot and all running attempts. */
+export async function pruneScanHistory(db: DatabaseSession, keep: number) {
   await db.transaction(async (tx) => {
-    await tx.execute(sql`
-      WITH ranked AS (
-        SELECT id, row_number() OVER (
-          PARTITION BY image_id ORDER BY started_at DESC, id DESC
-        ) AS position FROM scan_runs WHERE status <> 'running'
-      ), current_scans AS (
-        SELECT DISTINCT ON (image_id) id FROM scan_runs WHERE status = 'succeeded'
-        ORDER BY image_id, started_at DESC, id DESC
-      )
-      DELETE FROM scan_runs WHERE id IN (
-        SELECT id FROM ranked WHERE position > ${keep}
-      ) AND id NOT IN (SELECT id FROM current_scans)
-    `);
-    await tx.execute(sql`
-      DELETE FROM cves c WHERE NOT EXISTS (
-        SELECT 1 FROM findings f WHERE f.cve_id = c.id
-      )
-    `);
-  });
-}
-
-/** Call only after obtaining the single-worker lock. */
-export async function recoverInterruptedScans(db: Database) {
-  await db.transaction(async (tx) => {
-    const interrupted = await tx
-      .update(scanRuns)
-      .set({
-        status: 'failed',
-        finishedAt: new Date(),
-        error: 'Worker stopped before this scan completed',
-      })
-      .where(eq(scanRuns.status, 'running'))
-      .returning({ imageId: scanRuns.imageId });
-    for (const { imageId } of interrupted) {
-      await tx
-        .update(images)
-        .set({ nextScanAt: new Date() })
-        .where(eq(images.id, imageId));
-    }
+    const ranked = tx.$with('ranked').as(
+      tx
+        .select({
+          id: scanRuns.id,
+          position:
+            sql<number>`row_number() over (partition by ${scanRuns.imageId}, ${scanRuns.platform} order by ${scanRuns.startedAt} desc, ${scanRuns.id} desc)`.as(
+              'position',
+            ),
+        })
+        .from(scanRuns)
+        .where(ne(scanRuns.status, 'running')),
+    );
+    const current = tx.$with('current_scans').as(
+      tx
+        .selectDistinctOn([scanRuns.imageId, scanRuns.platform], {
+          id: scanRuns.id,
+        })
+        .from(scanRuns)
+        .where(eq(scanRuns.status, 'succeeded'))
+        .orderBy(
+          scanRuns.imageId,
+          scanRuns.platform,
+          desc(scanRuns.startedAt),
+          desc(scanRuns.id),
+        ),
+    );
+    await tx
+      .with(ranked, current)
+      .delete(scanRuns)
+      .where(
+        and(
+          inArray(
+            scanRuns.id,
+            tx
+              .select({ id: ranked.id })
+              .from(ranked)
+              .where(gt(ranked.position, keep)),
+          ),
+          notInArray(scanRuns.id, tx.select({ id: current.id }).from(current)),
+        ),
+      );
+    await tx
+      .delete(cves)
+      .where(
+        notExists(
+          tx
+            .select({ id: findings.id })
+            .from(findings)
+            .where(eq(findings.cveId, cves.id)),
+        ),
+      );
   });
 }

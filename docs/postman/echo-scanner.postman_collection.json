@@ -34,6 +34,11 @@
       "key": "cveId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "platform",
+      "value": "linux/amd64",
+      "type": "string"
     }
   ],
   "item": [
@@ -73,7 +78,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/images",
+        "url": "{{baseUrl}}/api/images?platform={{platform}}",
         "description": "Ten assigned images, current CVE counts, and latest attempt status."
       },
       "event": [
@@ -99,7 +104,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/cves?limit={{limit}}&offset=0",
+        "url": "{{baseUrl}}/api/cves?limit={{limit}}&offset=0&platform={{platform}}",
         "description": "Run this before reverse lookup. Captures a live CVE ID and the next offset from the response."
       },
       "event": [
@@ -135,7 +140,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/cves?limit={{limit}}&offset={{nextOffset}}",
+        "url": "{{baseUrl}}/api/cves?limit={{limit}}&offset={{nextOffset}}&platform={{platform}}",
         "description": "Uses the next offset from the first-page request (zero when no next page exists)."
       },
       "event": [
@@ -160,7 +165,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/cves?severity=CRITICAL&limit={{limit}}",
+        "url": "{{baseUrl}}/api/cves?severity=CRITICAL&limit={{limit}}&platform={{platform}}",
         "description": "Highest severity across all current images."
       },
       "event": [
@@ -186,7 +191,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/images/{{imageName}}/{{imageTag}}/cves?limit={{limit}}",
+        "url": "{{baseUrl}}/api/images/{{imageName}}/{{imageTag}}/cves?limit={{limit}}&platform={{platform}}",
         "description": "All packages belonging to each paginated CVE remain together."
       },
       "event": [
@@ -212,7 +217,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/images/{{imageName}}/{{imageTag}}/cves?severity=HIGH&limit={{limit}}",
+        "url": "{{baseUrl}}/api/images/{{imageName}}/{{imageTag}}/cves?severity=HIGH&limit={{limit}}&platform={{platform}}",
         "description": "Highest severity within the selected image; packages retain their own observed severities."
       },
       "event": [
@@ -238,7 +243,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/cves/{{cveId}}/images",
+        "url": "{{baseUrl}}/api/cves/{{cveId}}/images?platform={{platform}}",
         "description": "Uses the ID captured from current CVEs. Skips when no CVEs are available yet."
       },
       "event": [
@@ -273,7 +278,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{baseUrl}}/api/cves?severity=invalid",
+        "url": "{{baseUrl}}/api/cves?severity=invalid&platform={{platform}}",
         "description": "Demonstrates validation without changing application data."
       },
       "event": [

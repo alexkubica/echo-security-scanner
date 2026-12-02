@@ -6,6 +6,10 @@ Codex assisted with planning, implementation, tests, documentation, and local ve
 
 The reviewer liked the framework choices and file organization but wanted more managed scan scheduling and fuller use of Drizzle. Codex's original review gave too much weight to passing tests within the singleton design. The user authorized preserving that version on `first-attempt` and implementing managed jobs, typed queries, and multi-platform targets on `main`. Progress and new verification are tracked separately in `TASKS.md`.
 
+Codex implemented pg-boss with atomic Drizzle enqueue/publication transactions, attempt fencing, configurable worker slots, bounded retries, platform targets, and typed CTE-based API queries. The original singleton design's passing tests did not establish these distributed guarantees; the new tests exercise actual PostgreSQL/pg-boss claims and process boundaries.
+
+During implementation, tests caught an incorrect assumption that direct `fetch()` results include the cancellation signal supplied to managed `work()` handlers. Another test exposed an assumption that an immediate supervisor call bypasses pg-boss's monitoring interval; recovery checks now wait for the actual transition. Due-time tests use deliberately overdue timestamps to avoid host/database clock skew. These corrections are recorded because API types and plausible reasoning alone were insufficient.
+
 ## What helped
 
 - Turning the assignment into the deliverable checklist in `TASKS.md` and a compact design document.

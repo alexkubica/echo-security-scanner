@@ -1,5 +1,7 @@
 # Code review — 2026-11-30
 
+Historical review of the `first-attempt` submission. Its singleton-worker assumptions and performance observations do not describe the managed-worker revision. See [DESIGN.md](../DESIGN.md) and the second-attempt verification in [TASKS.md](../TASKS.md) for current behavior.
+
 Reviewed the assignment, every source module, schema and migration, tests, Docker/Compose, CI, and documentation. The architecture fits the assignment: a small API, one scanner worker, and PostgreSQL. No additional infrastructure is needed for the ten-image scope.
 
 ## Findings fixed

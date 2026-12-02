@@ -3,9 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   beginScan,
   completeScan,
-  dueImages,
   failScan,
-  recoverInterruptedScans,
   seedImages,
   pruneScanHistory,
 } from '../../src/db/scans.js';
@@ -15,6 +13,7 @@ import {
   images,
   scanReports,
   scanRuns,
+  scanTargets,
 } from '../../src/db/schema.js';
 import { db, fixture } from './database.js';
 
@@ -24,7 +23,7 @@ async function start() {
     .from(images)
     .where(eq(images.name, 'nginx'));
   if (!image) throw new Error('Missing seeded image');
-  return beginScan(db, image.id, 'linux/amd64', 900);
+  return beginScan(db, image.id, 'linux/amd64');
 }
 
 describe('scan persistence in PostgreSQL', () => {
@@ -42,7 +41,7 @@ describe('scan persistence in PostgreSQL', () => {
       title: 'Known title',
       description: 'Known description',
     });
-    const second = await beginScan(db, first.imageId, 'linux/amd64', 900);
+    const second = await beginScan(db, first.imageId, 'linux/amd64');
     await completeScan(db, second.id, {
       ...fixture,
       findings: [{ ...base, title: '', description: 'Updated description' }],
@@ -55,10 +54,10 @@ describe('scan persistence in PostgreSQL', () => {
 
   it('seeds ten images idempotently and makes them immediately due', async () => {
     await seedImages(db);
-    expect(await dueImages(db)).toHaveLength(10);
+    expect(await db.select().from(scanTargets)).toHaveLength(10);
   });
 
-  it('persists a complete report and schedules the next attempt from its start', async () => {
+  it('persists a complete report independently of scheduling', async () => {
     const scan = await start();
     await completeScan(db, scan.id, fixture);
     expect(await db.select().from(findings)).toHaveLength(1);
@@ -66,16 +65,12 @@ describe('scan persistence in PostgreSQL', () => {
       status: 'succeeded',
       imageDigest: fixture.imageDigest,
     });
-    expect(await dueImages(db)).toHaveLength(9);
-    expect(
-      await dueImages(db, new Date(scan.startedAt.getTime() + 901_000)),
-    ).toHaveLength(10);
   });
 
   it('records failure without deleting a prior successful scan', async () => {
     const first = await start();
     await completeScan(db, first.id, fixture);
-    const second = await beginScan(db, first.imageId, 'linux/amd64', 900);
+    const second = await beginScan(db, first.imageId, 'linux/amd64');
     await failScan(db, second.id, 'timeout');
     expect(await db.select().from(findings)).toHaveLength(1);
     expect(
@@ -100,20 +95,8 @@ describe('scan persistence in PostgreSQL', () => {
 
   it('prevents overlapping scans for one image', async () => {
     const scan = await start();
-    await expect(
-      beginScan(db, scan.imageId, 'linux/amd64', 900),
-    ).rejects.toThrow();
+    await expect(beginScan(db, scan.imageId, 'linux/amd64')).rejects.toThrow();
     expect(await db.select().from(scanRuns)).toHaveLength(1);
-  });
-
-  it('recovers interrupted attempts and makes their images immediately due', async () => {
-    await start();
-    await recoverInterruptedScans(db);
-    expect((await db.select().from(scanRuns))[0]).toMatchObject({
-      status: 'failed',
-      error: 'Worker stopped before this scan completed',
-    });
-    expect(await dueImages(db)).toHaveLength(10);
   });
 
   it('accepts an empty successful scan but refuses to complete it twice', async () => {

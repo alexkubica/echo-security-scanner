@@ -20,3 +20,5 @@ export function connectDatabase(
 }
 
 export type Database = ReturnType<typeof connectDatabase>['db'];
+export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+export type DatabaseSession = Database | Transaction;

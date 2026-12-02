@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  foreignKey,
   index,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -24,11 +26,28 @@ export const images = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     tag: text('tag').notNull(),
+  },
+  (table) => [uniqueIndex('images_reference_idx').on(table.name, table.tag)],
+);
+
+export const scanTargets = pgTable(
+  'scan_targets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    imageId: uuid('image_id')
+      .notNull()
+      .references(() => images.id),
+    platform: text('platform').notNull(),
     nextScanAt: timestamp('next_scan_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (table) => [uniqueIndex('images_reference_idx').on(table.name, table.tag)],
+  (table) => [
+    uniqueIndex('scan_targets_image_platform_idx').on(
+      table.imageId,
+      table.platform,
+    ),
+  ],
 );
 
 export const scanRuns = pgTable(
@@ -46,11 +65,23 @@ export const scanRuns = pgTable(
     error: text('error'),
     imageDigest: text('image_digest'),
     platform: text('platform').notNull(),
+    jobId: uuid('job_id'),
+    jobAttempt: integer('job_attempt'),
   },
   (table) => [
-    index('scan_runs_latest_idx').on(table.imageId, table.startedAt),
+    foreignKey({
+      columns: [table.imageId, table.platform],
+      foreignColumns: [scanTargets.imageId, scanTargets.platform],
+      name: 'scan_runs_target_fk',
+    }),
+    index('scan_runs_latest_idx').on(
+      table.imageId,
+      table.platform,
+      table.startedAt,
+    ),
+    uniqueIndex('scan_runs_job_attempt_idx').on(table.jobId, table.jobAttempt),
     uniqueIndex('scan_runs_one_running_idx')
-      .on(table.imageId)
+      .on(table.imageId, table.platform)
       .where(sql`${table.status} = 'running'`),
     check(
       'scan_runs_completion_check',

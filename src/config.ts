@@ -25,6 +25,20 @@ const environmentSchema = z.object({
     .max(86_400)
     .default(900),
   SCAN_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
+  SCAN_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  SCAN_RETRY_LIMIT: z.coerce.number().int().min(0).max(5).default(2),
+  SCAN_RETRY_DELAY_SECONDS: z.coerce.number().int().min(1).max(300).default(30),
+  SCAN_PLATFORMS: z
+    .string()
+    .optional()
+    .transform((value) => value?.split(',').map((p) => p.trim()))
+    .pipe(
+      z
+        .array(z.string().regex(/^linux\/[a-z0-9_]+(?:\/[a-z0-9_]+)?$/))
+        .min(1)
+        .max(8)
+        .optional(),
+    ),
   SCAN_PLATFORM: z
     .string()
     .regex(
@@ -59,6 +73,10 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     logLevel: value.LOG_LEVEL,
     scanIntervalSeconds: value.SCAN_INTERVAL_SECONDS,
     scanTimeoutSeconds: value.SCAN_TIMEOUT_SECONDS,
+    scanConcurrency: value.SCAN_CONCURRENCY,
+    scanRetryLimit: value.SCAN_RETRY_LIMIT,
+    scanRetryDelaySeconds: value.SCAN_RETRY_DELAY_SECONDS,
+    scanPlatforms: [...new Set(value.SCAN_PLATFORMS ?? [value.SCAN_PLATFORM])],
     scanPlatform: value.SCAN_PLATFORM,
     trivyPath: value.TRIVY_PATH,
     trivyCacheDir: value.TRIVY_CACHE_DIR,

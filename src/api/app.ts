@@ -14,6 +14,7 @@ import {
 import type { Severity } from '../domain.js';
 import {
   pageQuery,
+  platformQuery,
   imageParams,
   cveParams,
   commonErrors,
@@ -26,7 +27,7 @@ import {
   cveImagesResponse,
 } from './schemas.js';
 
-type CveQuery = Page & { severity?: Severity };
+type CveQuery = Page & { severity?: Severity; platform: string };
 
 export function createApp(db: Database, logLevel = 'info') {
   const app = Fastify({
@@ -80,7 +81,7 @@ export function createApp(db: Database, logLevel = 'info') {
         title: 'Echo Container Security Scanner',
         version: '0.1.0',
         description:
-          'My solution to the Echo backend home assignment. Results use the latest successful scan of each assigned image. Failed attempts preserve previous results. No authentication is required for this local demo.',
+          'My solution to the Echo backend home assignment. Results use the latest successful scan of each assigned image and requested platform. Failed attempts preserve previous results. No authentication is required for this local demo.',
       },
       servers: [{ url: '/' }],
       tags: [{ name: 'Health' }, { name: 'Images' }, { name: 'CVEs' }],
@@ -113,7 +114,7 @@ export function createApp(db: Database, logLevel = 'info') {
         }
       },
     );
-    routes.get(
+    routes.get<{ Querystring: { platform: string } }>(
       '/api/images',
       {
         schema: {
@@ -121,10 +122,13 @@ export function createApp(db: Database, logLevel = 'info') {
           tags: ['Images'],
           description:
             'Counts are distinct CVEs grouped by their highest package severity. Null scan/counts mean never successfully scanned; zero means a successful clean scan. latestAttempt exposes failures or running work independently of current results.',
+          querystring: platformQuery,
           response: { 200: imagesResponse, ...commonErrors },
         },
       },
-      async () => ({ images: await listImages(db) }),
+      async (request) => ({
+        images: await listImages(db, request.query.platform),
+      }),
     );
     routes.get<{ Querystring: CveQuery }>(
       '/api/cves',
@@ -138,7 +142,13 @@ export function createApp(db: Database, logLevel = 'info') {
           response: { 200: cvesResponse, ...commonErrors },
         },
       },
-      async (request) => listCves(db, request.query.severity, request.query),
+      async (request) =>
+        listCves(
+          db,
+          request.query.severity,
+          request.query,
+          request.query.platform,
+        ),
     );
     routes.get<{
       Params: { image_name: string; tag: string };
@@ -163,11 +173,17 @@ export function createApp(db: Database, logLevel = 'info') {
           request.params.tag,
           request.query.severity,
           request.query,
+          request.query.platform,
         );
-        return result ?? reply.code(404).send({ error: 'Image not found' });
+        return (
+          result ?? reply.code(404).send({ error: 'Image target not found' })
+        );
       },
     );
-    routes.get<{ Params: { cve_id: string } }>(
+    routes.get<{
+      Params: { cve_id: string };
+      Querystring: { platform: string };
+    }>(
       '/api/cves/:cve_id/images',
       {
         schema: {
@@ -176,11 +192,16 @@ export function createApp(db: Database, logLevel = 'info') {
           description:
             'All current affected images and their package occurrences. At most ten images; no pagination is needed.',
           params: cveParams,
+          querystring: platformQuery,
           response: { 200: cveImagesResponse, ...commonErrors, 404: notFound },
         },
       },
       async (request, reply) => {
-        const result = await cveImages(db, request.params.cve_id);
+        const result = await cveImages(
+          db,
+          request.params.cve_id,
+          request.query.platform,
+        );
         return (
           result ??
           reply.code(404).send({ error: 'CVE not found in current scans' })

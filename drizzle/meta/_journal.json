@@ -15,6 +15,13 @@
       "when": 1796036086190,
       "tag": "0001_retain_scan_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796201796328,
+      "tag": "0002_managed_scan_targets",
+      "breakpoints": true
     }
   ]
 }

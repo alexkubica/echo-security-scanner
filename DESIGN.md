@@ -1,113 +1,112 @@
 # Design
 
-Status: implemented and tested on Node.js 26 and PostgreSQL 17. See `TASKS.md` for verification evidence.
+The original submission is preserved on `first-attempt`. This revision addresses the review's two main concerns: managed scheduling and idiomatic Drizzle queries. Verification evidence is tracked in [TASKS.md](TASKS.md).
 
-## Scope
+## Scope and boundaries
 
-Scan the ten assigned images every 15 minutes and expose their latest successful vulnerability results through the five required endpoints. Prioritize a reproducible local setup, clear data semantics, and failure handling. Keep the original assignment unchanged.
+Scan the ten assigned images on a 15-minute cadence and expose current vulnerability results. One TypeScript repository contains independent Fastify API and worker entry points. PostgreSQL stores application data and pg-boss jobs. Trivy runs as a subprocess outside database transactions, using registry access without a Docker socket. pgAdmin provides local database inspection.
 
-## Architecture
+The [C4 diagrams and decision workflows](docs/ARCHITECTURE.md) show the processes, ownership checks, and publication boundary. API requests never invoke Trivy.
 
-One TypeScript codebase has an API entry point and a worker entry point. Both use PostgreSQL. The worker invokes Trivy as a subprocess and validates its JSON report. Routes do not invoke scans.
+## Decision 1: keep the existing stack
 
-Compose also provides pgAdmin for local database inspection, with a preconfigured connection and persistent settings. Desktop mode skips the UI login, and `PGPASSWORD` supplies the Compose development password. PostgreSQL password authentication remains enabled; the pgAdmin web port is published on loopback only.
+Use strict TypeScript on Node.js 26, Fastify request/response schemas, PostgreSQL 17, and Drizzle with committed migrations. The reviewer explicitly liked the frameworks and readable organization. Keep HTTP, queue orchestration, scanner parsing, and database access separate; avoid a generic repository layer that hides the actual queries.
 
-See the [C4 diagrams and decision workflows](docs/ARCHITECTURE.md) for system context, application boundaries, scan scheduling, crash recovery, and result selection.
+## Decision 2: pg-boss owns durable jobs
 
-## Decisions
+The original worker serialized all scans behind a global advisory lock. A slow image delayed every other image, recovery required restarting that worker, and horizontal execution was impossible.
 
-### 1. TypeScript, Fastify, PostgreSQL, and Drizzle
+Use pg-boss on the existing PostgreSQL instance. It owns durable claims, heartbeat expiry, retries/backoff, recurring dispatch jobs, and cross-process coordination. Each worker has `SCAN_CONCURRENCY` execution slots (default two); additional worker processes add capacity. Each slot has a separate Trivy cache directory because the embedded cache database cannot be shared by simultaneous Trivy processes. The path includes hostname, process ID, slot, and platform. Container restarts generally reuse their cache; recreations or native process IDs can leave old cache directories, which can be removed when no worker uses them.
 
-Context: the exercise combines a small REST API, relational queries, and an external scanner.
+BullMQ would also fit, but adds Redis and makes queue/result publication a cross-database operation. Temporal would fit a longer multi-step remediation workflow, but is unnecessary for one external scan followed by persistence. A custom PostgreSQL lease queue would demonstrate the mechanics but leave us responsible for more scheduling and recovery code. pg-boss provides those mechanics while keeping local infrastructure small.
 
-Decision: use strict TypeScript, Fastify request schemas, PostgreSQL transactions, and Drizzle with committed SQL migrations. Target Node.js 26 LTS for native development, containers, and CI.
+The application uses pg-boss's Drizzle adapter so enqueueing plus cadence advancement, and acknowledgement plus result publication, each share one PostgreSQL transaction. There is no enqueue/commit gap requiring an outbox here. pg-boss maintains its own `pgboss` schema on startup; Drizzle migrations own the application's `public` schema.
 
-Alternatives: SQLite would simplify setup; a larger framework would provide more conventions. PostgreSQL fits the query patterns and makes transaction behavior explicit without a large framework.
+## Decision 3: explicit scheduling policy
 
-Consequences: local setup needs a database; Compose should provide it. Keep SQL and schema readable and avoid generic repository abstractions.
+A scan target is `(image, platform)`, with its own persisted `next_scan_at`.
 
-### 2. Separate API and worker; single worker instance
+- New targets are immediately due. Startup dispatches due targets before accepting work.
+- A pg-boss recurring dispatcher checks targets every five seconds, independently of scan execution. It locks due target rows with `FOR UPDATE SKIP LOCKED`, inserts jobs, and advances their next due timestamps in one short transaction.
+- Cadence is anchored to the existing due timestamp: advance by enough whole 15-minute intervals to reach the next future occurrence. Do not calculate the next run from scan completion.
+- After downtime, coalesce missed occurrences into one scan; do not replay every missed interval.
+- An exclusive queue key per target allows one outstanding job across created, retrying, and active states. A tick while that target is busy is skipped, and cadence advances. It does not append a second scan behind the active one.
+- `--once` dispatches currently due targets and waits for the jobs it creates, including their retries. It does not install/consume recurring dispatch jobs. If nothing new is due, it exits successfully. Use the regular worker to resume existing queued work after a crash.
 
-Context: scanning is slow external work and must not block API requests.
+This is a scheduling target, not a guarantee that every scan finishes within 15 minutes. Execution capacity, registry limits, and scan duration still determine freshness. Increasing workers must account for CPU, disk, network, and registry limits. A scheduled dispatcher remains appropriate for twenty targets; very large inventories would need bounded dispatch batches and a due-time index.
 
-Decision: one worker manages the fixed image list and 15-minute schedule. Bound concurrency, prevent overlapping work, record failures, and resume due work after restart.
+## Decision 4: ownership, recovery, and retries
 
-Alternatives: an in-process API scheduler, a broker, or Temporal. Separate processes isolate scanning while a single worker keeps scheduling explainable.
+Each queue job has an ID and attempt number. An application scan run records both; a unique constraint prevents duplicate attempt records. A partial unique constraint permits one running attempt per image/platform.
 
-Consequences: a PostgreSQL session advisory lock enforces a single worker before interrupted-run recovery. Horizontal worker scaling would require revisiting claims, leases, and scheduling. Defer brokers, workflow engines, analytical databases, and cloud deployment.
+1. Verify ownership through pg-boss in a short transaction, then create the running attempt. A newly claimed retry may mark the previous interrupted attempt for that target failed.
+2. Run Trivy outside the transaction. pg-boss renews the job heartbeat and supplies an abort signal; shutdown also cancels the subprocess, escalating from SIGTERM to SIGKILL after two seconds.
+3. To publish, acknowledge the **job ID and attempt number** and persist the report, CVEs, findings, and successful scan status in the same transaction. The guarded acknowledgement locks the queue row. If ownership changed, the transaction publishes nothing.
+4. After commit, a process can die before its handler returns without causing another publication: the queue acknowledgement already committed with the data. Execution may happen more than once after a crash; result publication is guarded and atomic. This is not a claim of exactly-once external execution.
+5. Heartbeat expiry or the job's maximum duration allows another worker to recover abandoned work. The heartbeat window is 30 seconds, supervision runs roughly every five seconds, and the duration limit is the Trivy timeout plus 60 seconds. Recovery also includes retry delay and database availability; it is not a one-second guarantee.
+6. A maintenance job reconciles abandoned final attempts and prunes history every minute. Startup also reconciles. It checks each attempt's queue ownership; it never marks every running scan failed merely because another worker started.
 
-### 3. Latest successful snapshot
+Transient failures (timeouts, connection errors, registry 429/5xx, selected database availability/deadlock errors) receive at most two retries by default, with pg-boss exponential backoff starting at 30 seconds and capped at five minutes. Failed attempts remain visible. Permanent failures such as a missing executable, invalid report, or unavailable image terminate the queue job as `cancelled`; the application attempt is `failed`. Retry exhaustion produces queue state `failed`. Both become eligible again at a later scheduled occurrence. Classification of Trivy's textual errors is pragmatic and imperfect; structured scanner error categories would improve it.
 
-Context: a failed or partial scan must not erase valid vulnerability data.
+If failure recording itself cannot commit, pg-boss retries the unacknowledged job, and an expired ownership record prevents the old worker from publishing later. SQL/bound values are excluded from stored persistence errors and application logs.
 
-Decision: create a scan attempt before running Trivy. Save its complete findings and publish the successful scan in one short transaction after scanning. Queries use the latest successful scan per image. Failures retain previous results and expose the failed attempt separately.
+## Decision 5: independent platform snapshots
 
-Consequences: never-scanned images are distinguishable from successful scans with zero CVEs. Historical attempts support debugging; a bounded retention policy always preserves the latest successful scan.
+`images` describes the assigned name/tag; `scan_targets` describes the architecture-specific work. Both AMD64 and ARM64 scans may run for one image, with separate cadence, attempts, digest, retention, and current findings. Set `SCAN_PLATFORMS=linux/amd64,linux/arm64` to schedule both. The previous `SCAN_PLATFORM` setting remains the single-platform fallback.
 
-### 4. Small API tooling and bounded history
+Every vulnerability endpoint accepts `platform`, defaulting to `linux/amd64` for compatibility. Queries never combine platforms implicitly. Unsupported targets return 404 for the image detail route; a platform with no configured targets has an empty global list. Changing the configured platform list does not delete existing targets/history; previously queued jobs may finish, while new dispatches use the current list. Worker replicas should use the same configuration.
 
-Decision: generate OpenAPI and Swagger UI from Fastify route schemas, and provide a small Postman collection. Swagger serves as the interactive API viewer. Avoid maintaining a separate custom frontend.
+Migration `0002` preserves old platform history and due timestamps, adds default AMD64 targets, and marks old ownerless running attempts failed. Stop the original worker and API before upgrading because the migration moves `next_scan_at` from images to targets. No data reset is required.
 
-Decision: add bounded limit/offset pagination to the two CVE list routes after severity aggregation. A repeatable-read transaction keeps each page consistent; stable cross-request snapshots and keyset pagination are deferred. At this scale, the image query can count a small list of matching CVE IDs in memory, while only loading complete packages for the requested page.
+## Decision 6: typed Drizzle reads and stable result semantics
 
-Decision: store the original Trivy report as text in a separate one-to-zero-or-one `scan_reports` table. Text preserves malformed JSON for diagnosis; normalized tables remain the query model. PostgreSQL text cannot store NUL bytes: omit corrupt reports containing them and record the omission in the failed attempt. Replace NUL bytes in diagnostics with `[NUL]` so failure recording still succeeds and scanning continues. A report is capped at 25 MiB before loading/storing, and temporary output is removed. The cap bounds retained reports and parsing memory, not the temporary file while Trivy is writing it. Use the database rather than introducing object storage; no JSON index is needed because raw content is not queried by the API.
+Use Drizzle CTEs, `selectDistinctOn`, typed joins, grouping, aggregate helpers, and schema-derived selections. Keep focused SQL expressions for PostgreSQL-specific operations: severity ranking, window ranking for retention, the database clock, and conflict-update expressions. Whole handwritten application SELECT/DELETE statements and SQL-built JSON objects are removed. SQL migrations and manual inspection queries remain normal SQL.
 
-Decision: retain the newest ten completed attempts per image by default, plus its latest successful scan and running work. Cleanup runs under the worker's singleton lock at startup and after work; foreign-key cascades remove findings and raw reports. Remove CVE metadata only when no retained finding references it. The limit is configurable; report retention is not an archival guarantee.
+Select the latest successful scan per image **within the requested platform**, ordered by start timestamp and ID. The latest attempt is separate so failed rescans remain visible without deleting useful results. Counts are null before the first success; a successful empty scan has zero counts.
 
-Decision: set a configurable 30-second PostgreSQL statement timeout, a lock wait capped at five seconds, and a client fallback five seconds after the statement deadline. Connections retain their five-second timeout. This bounds individual queries, not total multi-statement transaction duration. Known database timeouts, including waiting for an available pooled connection, return `503`. Drizzle query errors are reduced to a safe message and error code before worker status/logging; their SQL and bound parameters are never used as the failure message.
+Severity belongs to a package finding and its source, not globally to the CVE. Count distinct CVEs using the highest severity in the requested scope, then filter. Count and paginate in PostgreSQL; load all package occurrences only for the selected CVE page. Multi-query responses use a repeatable-read, read-only transaction. Different HTTP pages can still observe different snapshots; stable cursors are deferred.
 
-Existing indexes already cover the measured access paths; no extra indexes, caches, brokers, or infrastructure are justified by the current workload.
+Writes are atomic even when CVEs/findings are inserted in 500-row batches. Sort shared CVE upserts by ID to keep concurrent lock acquisition consistent. Database statement/lock/connection deadlines bound individual operations; they do not impose one deadline on a whole multi-statement transaction.
 
-## Data semantics to preserve
+## Decision 7: bounded diagnostics and retention
 
-- A finding links a scan, a CVE, and a package occurrence. Preserve package ecosystem and target as well as name/version.
-- Summary counts count distinct CVEs, not package rows. Use the highest observed severity per CVE in the queried scope; apply severity filters to that effective severity.
-- Store the observed severity and source on each finding. Do not silently overwrite contextual severity with whichever image scanned last.
-- Keep unknown severity and missing fixed versions explicit.
-- Record image digest and a configured platform because tags can move and images vary across architectures.
-- Prefer registry scanning without a Docker socket. Invoke Trivy with argument arrays, a timeout, and vulnerability-only JSON output.
+Store original reports as text in `scan_reports`, separate from queryable findings. This permits retaining malformed JSON. Reports above 25 MiB are rejected before loading; the temporary file can grow while Trivy writes it. PostgreSQL cannot store NUL in text: omit those raw reports and record the reason; sanitize NUL in diagnostic messages.
 
-## Delivery
-
-README owns prerequisites, commands, endpoint examples, and troubleshooting. This file owns decisions and the schema diagram; `docs/ARCHITECTURE.md` owns the C4 views and decision workflows. `TASKS.md` tracks verified progress and blockers. `AI_USAGE.md` records concrete assistance and corrections.
-
-Before submission, demonstrate one scan end to end, a failed rescan retaining valid results, severity filtering, and the database relationships. Explain limitations and what would change at larger scale.
+Retain the newest `SCAN_HISTORY_LIMIT` completed attempts per image/platform (default ten), plus its latest success and running work. Cascades delete findings/reports; orphan CVE metadata is removed. Queue jobs have separate one-day completed-job retention. Queue history is operational bookkeeping, not the authoritative vulnerability result or a permanent audit log.
 
 ## Database schema
 
-The Drizzle schema and committed migration implement this model. Migration application and lifecycle tests have passed against PostgreSQL 17.
+The composite target foreign key prevents attempts for unconfigured image/platform pairs. `job_id` and `job_attempt` are nullable for migrated and direct persistence-test attempts. They deliberately have no foreign key to pg-boss jobs because queue history expires independently.
 
 ```mermaid
 erDiagram
-    images ||--o{ scan_runs : has
+    images ||--o{ scan_targets : configures
+    scan_targets ||--o{ scan_runs : attempts
     scan_runs ||--o{ findings : contains
     cves ||--o{ findings : describes
-    scan_runs ||--o| scan_reports : preserves
-
+    scan_runs ||--o| scan_reports : retains
     images {
         uuid id PK
         text name
         text tag
+    }
+    scan_targets {
+        uuid id PK
+        uuid image_id FK
+        text platform UK
         timestamptz next_scan_at
     }
     scan_runs {
         uuid id PK
         uuid image_id FK
+        text platform FK
+        uuid job_id
+        integer job_attempt
         text status
         timestamptz started_at
         timestamptz finished_at
         text error
         text image_digest
-        text platform
-    }
-    scan_reports {
-        uuid scan_id PK,FK
-        text content
-    }
-    cves {
-        text id PK
-        text title
-        text description
     }
     findings {
         uuid id PK
@@ -122,31 +121,19 @@ erDiagram
         text severity
         text severity_source
     }
+    cves {
+        text id PK
+        text title
+        text description
+    }
+    scan_reports {
+        uuid scan_id PK,FK
+        text content
+    }
 ```
 
-- `images`: unique `(name, tag)`; seed the exact assignment list idempotently. Scheduling state belongs here.
-- `scan_runs`: transitions from `running` to `succeeded` or `failed`; completed attempts have a finish timestamp. Failed attempts contain a bounded error message. Select the latest successful run per image for vulnerability queries, and the latest attempt separately for status.
-- `scan_reports`: original report text, keyed by scan ID with cascade deletion. Saved atomically with scan completion/failure when readable, within the limit, and free of NUL bytes. Legacy attempts are not backfilled; failed processes without output have no report.
-- `cves`: canonical CVE identity and descriptive metadata. New nonempty text updates the shared metadata; omitted titles or descriptions preserve known values, including across package findings in one report. Effective severity is derived from findings in the requested scope rather than stored as a global mutable value.
-- `findings`: one CVE affecting one package occurrence in one scan. Fixed version and severity source may be absent. Package identity combines Trivy's UID (falling back to package ID/PURL), package name, installed version, and package path. Uniqueness includes scan, CVE, ecosystem, target, and package identity.
-- Indexes support image/tag lookup, latest scans per image, findings by scan, and findings by CVE. A partial unique index prevents two running scans for an image.
+`scan_targets` is unique on `(image_id, platform)`; the diagram's platform label is part of that composite key. Findings are unique per scan/CVE/ecosystem/target/package identity. The `pgboss` schema contains library-managed jobs, queues, schedules, and operational metadata.
 
-## Scheduling and failure policy
+## Deliberate limits
 
-- Due images run immediately on startup; subsequent scans target 15-minute intervals. Do not wait 15 minutes before the first scan.
-- Scan one image at a time to bound resource use and avoid Trivy cache contention. Never run two attempts for one image simultaneously. Slow scans can delay later images; the 15-minute interval is a scheduling target, not a completion-time guarantee.
-- An attempt has a timeout; one failed image does not abort other due images. Retry at the next scheduled interval initially, avoiding an extra retry subsystem.
-- On shutdown, stop scheduling, terminate or finish active subprocesses within a bounded grace period, and close database connections.
-- Database connection loss exits the worker with failure so Compose can restart it. An intentional shutdown exits cleanly. A one-shot batch exits with failure if any scan fails; the scheduled worker continues to the next image after individual scan failures.
-- Recover attempts left running by an interrupted worker before scheduling them again. This policy assumes one worker instance.
-- Scan from the registry using the configured platform; preserve the returned digest and keep Trivy's vulnerability database/cache current. Avoid claiming repeatable CVE counts across database updates.
-
-## Deliberate limitations
-
-The initial service is local, unauthenticated, and configured for ten public images. No horizontal worker scaling, historical-results API, custom frontend, or stable pagination snapshots across requests. History is intentionally bounded; export reports that need longer-term preservation. These limitations should stay explicit rather than being hidden behind unused abstractions.
-
-Only identifiers matching the CVE format are returned; vendor-only advisory IDs are excluded from this assignment's CVE endpoints. Trivy emits end-of-life/coverage warnings for several assigned images. A successful scan with no reported CVEs does not prove the image is vulnerability-free.
-
-## Development tooling note
-
-Drizzle Kit's legacy loader depends on an esbuild version affected by [GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99). `package.json` overrides only that dependency to 0.25.12, matching the supported line used directly by Drizzle Kit. A sample TypeScript-to-SQL generation check passed after the override. Revisit the override when upgrading Drizzle Kit; generation alone does not verify migration application against PostgreSQL.
+This is a local assignment, without authentication, arbitrary registry credentials, multi-tenancy, cloud deployment, a historical-results API, or a custom dashboard. pgAdmin and structured logs expose queue/attempt state. More architecture is not automatically better: the implemented ownership and recovery guarantees matter more than adding infrastructure or diagrams alone.

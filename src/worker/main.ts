@@ -1,11 +1,22 @@
+import { hostname } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import pino from 'pino';
-import type { PoolClient } from 'pg';
 import { loadConfig } from '../config.js';
 import { connectDatabase } from '../db/client.js';
 import { failureMessage } from '../db/errors.js';
-import { pruneScanHistory, recoverInterruptedScans } from '../db/scans.js';
-import { runCycle } from './cycle.js';
+import { pruneScanHistory, seedImages } from '../db/scans.js';
+import {
+  configureQueues,
+  createQueue,
+  dispatchQueue,
+  maintenanceQueue,
+  registerSchedules,
+  scanQueue,
+  type ScanJob,
+} from './queue.js';
+import { enqueueDueTargets, reconcileAttempts } from './scheduler.js';
+import { LostClaimError, processScanJob } from './scan-job.js';
 
 const config = loadConfig();
 const logger = pino({ level: config.logLevel });
@@ -13,52 +24,121 @@ const { db, pool } = connectDatabase(
   config.databaseUrl,
   config.databaseQueryTimeoutMs,
 );
+const boss = createQueue(config);
 const controller = new AbortController();
-const stopForDatabaseError = (error: Error & { code?: string }) => {
+const once = process.argv.includes('--once');
+const stopForError = (error: unknown) => {
   if (controller.signal.aborted) return;
-  logger.error({ code: error.code }, 'Worker database connection failed');
+  logger.error(
+    { error: failureMessage(error) },
+    'Worker database or queue failed',
+  );
   process.exitCode = 1;
   controller.abort();
 };
-pool.on('error', stopForDatabaseError);
+pool.on('error', stopForError);
+boss.on('error', stopForError);
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => controller.abort());
 
-// A dedicated session owns the lock until shutdown. A second worker exits safely.
-let lock: PoolClient | undefined;
 try {
-  lock = await pool.connect();
-  lock.on('error', stopForDatabaseError);
-  controller.signal.throwIfAborted();
-  const result = await lock.query<{ locked: boolean }>(
-    'SELECT pg_try_advisory_lock(762013) AS locked',
+  await boss.start();
+  await configureQueues(boss, config);
+  await seedImages(db, config.scanPlatforms);
+  await reconcileAttempts(db, boss);
+  // --once dispatches currently due targets and waits for those jobs, including
+  // retries. It does not install or consume the recurring dispatcher schedule.
+  const ids = await enqueueDueTargets(db, boss, config);
+  if (!once) {
+    await registerSchedules(boss);
+    await boss.work(dispatchQueue, { pollingIntervalSeconds: 1 }, async () => {
+      await enqueueDueTargets(db, boss, config);
+    });
+    await boss.work(
+      maintenanceQueue,
+      { pollingIntervalSeconds: 1 },
+      async () => {
+        await reconcileAttempts(db, boss);
+        await pruneScanHistory(db, config.scanHistoryLimit);
+      },
+    );
+  }
+  for (
+    let slot = 0;
+    slot < (once && ids.length === 0 ? 0 : config.scanConcurrency);
+    slot++
+  ) {
+    const slotConfig = {
+      ...config,
+      trivyCacheDir: join(
+        config.trivyCacheDir,
+        hostname(),
+        String(process.pid),
+        String(slot),
+      ),
+    };
+    await boss.work<ScanJob>(
+      scanQueue,
+      { pollingIntervalSeconds: 1 },
+      async ([job]) => {
+        if (!job) return;
+        try {
+          await processScanJob(
+            db,
+            boss,
+            slotConfig,
+            logger,
+            job,
+            controller.signal,
+          );
+        } catch (error) {
+          // A reclaimed attempt may finish late; only its current owner can publish.
+          if (error instanceof LostClaimError) {
+            logger.warn({ jobId: job.id }, error.message);
+            return;
+          }
+          throw new Error(failureMessage(error));
+        }
+      },
+    );
+  }
+  logger.info(
+    { concurrency: config.scanConcurrency, platforms: config.scanPlatforms },
+    'Worker ready',
   );
-  if (!result.rows[0]?.locked)
-    throw new Error('Another worker already owns the scanner lock');
-  await recoverInterruptedScans(db);
-  await pruneScanHistory(db, config.scanHistoryLimit);
-  do {
-    const cycle = await runCycle(db, config, logger, controller.signal);
-    if (cycle.succeeded + cycle.failed > 0)
-      await pruneScanHistory(db, config.scanHistoryLimit);
-    if (process.argv.includes('--once')) {
-      if (cycle.failed > 0) process.exitCode = 1;
-      break;
+  if (once) {
+    while (!controller.signal.aborted && ids.length) {
+      const jobs = (
+        await Promise.all(ids.map((id) => boss.findJobs(scanQueue, { id })))
+      ).flat();
+      if (jobs.length !== ids.length)
+        throw new Error('A tracked scan job disappeared before completion');
+      if (
+        jobs.every((job) =>
+          ['completed', 'failed', 'cancelled'].includes(job.state),
+        )
+      ) {
+        if (jobs.some((job) => job.state !== 'completed')) process.exitCode = 1;
+        break;
+      }
+      await delay(250, undefined, { signal: controller.signal });
     }
-    await delay(1000, undefined, { signal: controller.signal });
-  } while (!controller.signal.aborted);
+    await reconcileAttempts(db, boss);
+    await pruneScanHistory(db, config.scanHistoryLimit);
+  } else if (!controller.signal.aborted) {
+    await new Promise<void>((resolve) =>
+      controller.signal.addEventListener('abort', () => resolve(), {
+        once: true,
+      }),
+    );
+  }
 } catch (error) {
   if (!controller.signal.aborted) {
-    logger.error(
-      {
-        message: failureMessage(error),
-      },
-      'Worker stopped',
-    );
+    logger.error({ error: failureMessage(error) }, 'Worker stopped');
     process.exitCode = 1;
   }
 } finally {
-  // Closing the dedicated session releases its advisory lock, even after errors.
-  lock?.release(true);
+  controller.abort();
+  await boss.stop({ graceful: true, timeout: 5000 });
   await pool.end();
 }

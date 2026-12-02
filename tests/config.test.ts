@@ -11,6 +11,9 @@ describe('configuration', () => {
       scanIntervalSeconds: 900,
       scanTimeoutSeconds: 300,
       scanPlatform: 'linux/amd64',
+      scanPlatforms: ['linux/amd64'],
+      scanConcurrency: 2,
+      scanRetryLimit: 2,
       host: '127.0.0.1',
     });
   });
@@ -47,10 +50,27 @@ describe('configuration', () => {
     ['SCAN_TIMEOUT_SECONDS', '-1'],
     ['SCAN_TIMEOUT_SECONDS', ''],
     ['SCAN_PLATFORM', 'darwin/arm64'],
+    ['SCAN_PLATFORMS', 'linux/amd64,broken'],
+    ['SCAN_CONCURRENCY', '0'],
+    ['SCAN_CONCURRENCY', '17'],
+    ['SCAN_RETRY_LIMIT', '6'],
+    ['SCAN_RETRY_DELAY_SECONDS', '0'],
     ['LOG_LEVEL', 'verbose'],
     ['TRIVY_PATH', '   '],
   ])('rejects invalid %s=%s', (key, value) => {
     expect(() => loadConfig({ ...database, [key]: value })).toThrow(key);
+  });
+
+  it('deduplicates configured platforms and preserves the single-platform fallback', () => {
+    expect(
+      loadConfig({
+        ...database,
+        SCAN_PLATFORMS: 'linux/amd64, linux/arm64,linux/amd64',
+      }).scanPlatforms,
+    ).toEqual(['linux/amd64', 'linux/arm64']);
+    expect(
+      loadConfig({ ...database, SCAN_PLATFORM: 'linux/arm64' }).scanPlatforms,
+    ).toEqual(['linux/arm64']);
   });
 
   it('requires an explicit database connection', () => {

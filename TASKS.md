@@ -7,18 +7,20 @@ Current milestone: second attempt in progress after reviewer feedback. The origi
 ## Second attempt: managed scans and typed queries
 
 - [x] Preserve and push the original submission as `first-attempt`.
-- [ ] Add pg-boss on the existing PostgreSQL instance; separate durable scheduling from scan execution.
-- [ ] Define startup, 15-minute cadence, missed-occurrence coalescing, overlap prevention, and bounded retry/backoff policies.
-- [ ] Support configurable concurrency and multiple workers without a global worker lock.
-- [ ] Recover expired jobs; fence obsolete attempts and make completion safe after duplicate delivery or lost acknowledgement.
-- [ ] Model image/platform scan targets, migrate existing history, and expose independent platform results through the API.
-- [ ] Replace whole handwritten application queries with Drizzle CTEs, joins, aggregation, and schema-derived selections; keep only focused SQL expressions.
-- [ ] Preserve atomic findings, prior successful results, safe diagnostics, raw reports, and retention per target.
-- [ ] Test independent workers, slow jobs, retry exhaustion, restart deduplication, crash recovery, idempotent publication, and multi-platform isolation against PostgreSQL/pg-boss.
-- [ ] Update Compose, configuration, README, API/Postman examples, schema/C4/workflow diagrams, walkthrough, and AI usage.
+- [x] Add pg-boss on the existing PostgreSQL instance; separate durable scheduling from scan execution.
+- [x] Define startup, 15-minute cadence, missed-occurrence coalescing, overlap prevention, and bounded retry/backoff policies.
+- [x] Support configurable concurrency and multiple workers without a global worker lock.
+- [x] Recover expired jobs; fence obsolete attempts and make completion safe after duplicate delivery or lost acknowledgement.
+- [x] Model image/platform scan targets, migrate existing history, and expose independent platform results through the API.
+- [x] Replace whole handwritten application queries with Drizzle CTEs, joins, aggregation, and schema-derived selections; keep only focused SQL expressions.
+- [x] Preserve atomic findings, prior successful results, safe diagnostics, raw reports, and retention per target.
+- [x] Test independent workers, slow jobs, retry exhaustion, restart deduplication, crash recovery, idempotent publication, and multi-platform isolation against PostgreSQL/pg-boss.
+- [x] Update Compose, configuration, README, API/Postman examples, schema/C4/workflow diagrams, walkthrough, and AI usage.
 - [ ] Verify upgrade and fresh setup, full checks/build, live Trivy scans, API examples, pushed commits, and CI.
 
-Planned implementation: keep Fastify/Drizzle/PostgreSQL; use pg-boss to manage durable jobs and ownership. A target is an image plus platform. Scheduling is independent of execution; redundant pending occurrences coalesce, retries are bounded, and the latest successful result is selected per target. A queue does not guarantee scan freshness without enough execution capacity. No cloud deployment or extra database service is needed.
+Implemented design: keep Fastify/Drizzle/PostgreSQL; use pg-boss to manage durable jobs and ownership. A target is an image plus platform. Scheduling is independent of execution; redundant pending occurrences coalesce, retries are bounded, and the latest successful result is selected per target. A queue does not guarantee scan freshness without enough execution capacity. No cloud deployment or extra database service is needed.
+
+Second-attempt implementation verification (2026-12-02): Node 26 type checking, formatting, build, 38 unit tests, and 52 PostgreSQL integration tests pass. The suite exercises real recurring dispatch, concurrent workers, a killed claiming process, stale completion, duplicate replay, retry exhaustion, atomic scheduling rollback, platform isolation, and the earlier persistence/API regressions. All seven Mermaid diagrams rendered and were visually inspected. Compose configuration validates. Live upgrade, fresh setup, and remote CI verification are still in progress.
 
 ## Definition of done
 
@@ -166,4 +168,4 @@ Diagram verification: all five Mermaid diagrams rendered and were visually inspe
 
 ## Scope guardrails
 
-Favor reasoning over volume. One API process, one worker, and PostgreSQL are sufficient. Keep retries and scheduling understandable. Record unresolved issues and attempted fixes. Add infrastructure only when a requirement justifies it.
+Favor reasoning over volume. One API process, independently scalable workers, and PostgreSQL are sufficient; use pg-boss without adding another database service. Keep retries and scheduling understandable. Record unresolved issues and attempted fixes. Add infrastructure only when a requirement justifies it.

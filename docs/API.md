@@ -6,7 +6,8 @@ All five endpoints are implemented. HTTP injection tests verify their behavior a
 
 - Base URL for local development: `http://localhost:3000`.
 - JSON responses; UTC ISO 8601 timestamps; deterministic ordering.
-- Vulnerability queries use each image's latest successful scan, even if its latest attempt failed.
+- Vulnerability queries use each image/platform target's latest successful scan, even if its latest attempt failed.
+- All four vulnerability endpoints accept `platform`, defaulting to `linux/amd64`. Set `platform=linux/arm64` to query independently configured ARM64 targets. Results and effective severities never mix architectures. A platform with no configured targets yields empty global lists; an unknown image/platform pair returns 404.
 - `severity` is an optional, case-sensitive enum: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `UNKNOWN`. Invalid values return `400`.
 - Effective severity is the highest observed severity for a CVE in the requested scope. Apply filters after this aggregation. Package findings retain their original severities and sources.
 - An unknown image or CVE returns `404`. A known, successfully scanned image with no matching CVEs returns an empty list.
@@ -40,7 +41,7 @@ Both routes include this metadata alongside `cves` (the image route also retains
 
 `total` counts matching distinct CVEs before pagination. An offset beyond the end returns an empty page while preserving `total`. Follow `nextOffset` until `null`. An unscanned or clean image has `total: 0`; only the unscanned image has `scan: null`.
 
-A repeatable-read transaction keeps each response's scan, count, and rows consistent, including while retention deletes older scans. Separate HTTP page requests may see different completed scans; offset paging can then repeat or skip entries. A snapshot/cursor protocol is intentionally deferred for this ten-image assignment. The image endpoint loads matching CVE IDs for counting, then fetches full package rows only for the selected page.
+A repeatable-read transaction keeps each response's scan, count, and rows consistent, including while retention deletes older scans. Separate HTTP page requests may see different completed scans; offset paging can then repeat or skip entries. A snapshot/cursor protocol is intentionally deferred for this ten-image assignment. Both CVE list endpoints count and paginate in PostgreSQL. The image endpoint fetches full package rows only for the selected page.
 
 ```sh
 curl --fail-with-body 'http://localhost:3000/api/cves?severity=HIGH&limit=25&offset=0'
@@ -49,9 +50,9 @@ curl --fail-with-body 'http://localhost:3000/api/images/nginx/1.19/cves?limit=25
 
 ## `GET /api/images`
 
-List configured images, including those awaiting their first scan, with the latest attempt status, last successful scan timestamp, and current distinct CVE counts by severity.
+List configured image/platform targets for the requested platform, including those awaiting their first scan, with the latest attempt status, last successful scan timestamp, and current distinct CVE counts by severity.
 
-Counts are `null` before a successful scan. After a successful empty scan, all counts are zero. Count a CVE only once per image, in its effective severity bucket, even when it affects multiple packages.
+`platform` and `nextScanAt` identify the target and its next scheduled occurrence; the timestamp is not a promise of completion. Counts are `null` before a successful scan. After a successful empty scan, all counts are zero. Count a CVE only once per image, in its effective severity bucket, even when it affects multiple packages.
 
 ```sh
 curl --fail-with-body http://localhost:3000/api/images
@@ -59,7 +60,7 @@ curl --fail-with-body http://localhost:3000/api/images
 
 ## `GET /api/images/:image_name/:tag/cves`
 
-Return the image, successful scan metadata, and its unique CVEs with package findings. Each finding includes package name, ecosystem, target, installed version, fixed version (nullable), observed severity, and severity source (nullable).
+Return the image (including requested platform), successful scan metadata, and its unique CVEs with package findings. Each finding includes package name, ecosystem, target, installed version, fixed version (nullable), observed severity, and severity source (nullable).
 
 ```sh
 curl --fail-with-body http://localhost:3000/api/images/nginx/1.19/cves
@@ -104,7 +105,7 @@ curl --include http://localhost:3000/health
 
 ## Verified response example
 
-[alpine-cves.json](examples/alpine-cves.json) is a complete response from `GET /api/images/alpine/3.12/cves`, refreshed from the running Compose stack on 2026-11-30 after adding pagination. It shows scan metadata, effective CVE severity, and package-specific findings. IDs, timestamps, digests, and results can change between scans.
+[alpine-cves.json](examples/alpine-cves.json) is a complete response from `GET /api/images/alpine/3.12/cves`, captured from the running Compose stack (see its scan timestamp). It shows scan metadata, effective CVE severity, and package-specific findings. IDs, timestamps, digests, and results can change between scans.
 
 The list endpoints return `{ "images": [...] }` and `{ "cves": [...], "pagination": {...} }`. Reverse lookup returns `{ "cve": {...}, "images": [...] }`. Errors return `{ "error": "..." }`; health uses the following bodies:
 
@@ -118,4 +119,4 @@ The list endpoints return `{ "images": [...] }` and `{ "cves": [...], "paginatio
 
 ## Postman
 
-Import [the collection](postman/echo-scanner.postman_collection.json), adjust `baseUrl` if necessary, and run in order. It captures a CVE from live results for reverse lookup instead of depending on a stale example ID. It includes nine requests and response assertions; see the README for the optional CLI command.
+Import [the collection](postman/echo-scanner.postman_collection.json), adjust `baseUrl` if necessary, and run in order. It captures a CVE from live results for reverse lookup instead of depending on a stale example ID. Its `platform` variable applies to every vulnerability query and defaults to `linux/amd64`. It includes nine requests and response assertions; see the README for the optional CLI command.

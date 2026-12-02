@@ -25,10 +25,25 @@ function array(items: object) {
   return { type: 'array', items };
 }
 
+const platform = {
+  type: 'string',
+  pattern: '^linux/[a-z0-9_]+(/[a-z0-9_]+)?$',
+  maxLength: 64,
+  default: 'linux/amd64',
+  description:
+    'OS/architecture of the scan target. Results never mix platforms.',
+};
+export const platformQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { platform },
+};
+
 export const pageQuery = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    platform,
     severity: {
       ...severity,
       description: 'Exact highest severity of each CVE in the requested scope.',
@@ -121,6 +136,8 @@ export const imagesResponse = object({
     object({
       name: text,
       tag: text,
+      platform: text,
+      nextScanAt: date,
       scan: { ...scan, nullable: true },
       latestAttempt: {
         ...object({
@@ -147,7 +164,7 @@ export const cvesResponse = object({
   pagination,
 });
 export const imageCvesResponse = object({
-  image: object({ name: text, tag: text }),
+  image: object({ name: text, tag: text, platform: text }),
   scan: { ...scan, nullable: true },
   cves: array(object({ ...cveFields, packages: array(pkg) })),
   pagination,

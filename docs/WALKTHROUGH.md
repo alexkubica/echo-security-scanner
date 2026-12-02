@@ -1,73 +1,45 @@
 # Interview walkthrough
 
-The local walkthrough was exercised against a fresh checkout on Node 26 with PostgreSQL 17 and Trivy 0.76.2. All ten images scanned and all five endpoints were checked. Use this outline to explain the implementation in the interview.
+## Explain the problem and revision
 
-## 1. Start from the requirements
+The service scans ten assigned images on a 15-minute cadence and exposes their current CVEs. A failed scan must not erase useful results. The original submission is available on `first-attempt`; this revision adds managed jobs, independent platform targets, and typed Drizzle queries.
 
-Explain the fixed list of ten images, 15-minute schedule, five endpoints, and local-run requirement. Connect each requirement to the checklist rather than presenting unrelated infrastructure.
+Start with the [C4 context and container diagrams](ARCHITECTURE.md). Fastify serves data; workers invoke Trivy; PostgreSQL stores both application data and pg-boss jobs. pgAdmin is a local inspection tool. There is no HTTP call from the API to the worker.
 
-Start with the [C4 context and container views](ARCHITECTURE.md#c4-level-1-system-context) to identify the users, external dependencies, API, worker, and database.
+## Run and inspect
 
-## 2. Trace one scan
+Follow the [README](../README.md) setup, then open Swagger at `/docs/` and call `/api/images`. Explain null counts before a first success, zero after a clean scan, and `latestAttempt` separately from the successful `scan`.
 
-Follow one image through scheduling, the Trivy subprocess, report validation, persistence, and an API response. Point out the module boundary at each step. Explain why scanning happens outside the transaction and outside the API process.
+Query an image's CVEs with a severity filter, then query one returned CVE's affected images. Show that package occurrences are preserved while summary counts count CVEs once. Use `limit` and `nextOffset` to explain database pagination and cross-request consistency limits.
 
-Use the [startup and scheduling workflow](ARCHITECTURE.md#workflow-startup-recovery-and-scheduling), then the [single-scan decision flow](ARCHITECTURE.md#workflow-one-scan-attempt). Trace both success and failure branches, including what happens if failure recording itself fails.
+In pgAdmin, inspect `images → scan_targets → scan_runs → findings` and `scan_reports`. Then inspect `pgboss.job`: job ID and retry count correspond to the application attempt's `job_id` and `job_attempt`. Queue state and application scan status serve different purposes.
 
-## 3. Explain the schema
+## Trace the main guarantees
 
-Use the diagram in `DESIGN.md`. Explain why CVE identity and a package finding are separate, why severity belongs to the observed finding, and how current results are selected.
+1. [Scheduling workflow](ARCHITECTURE.md#workflow-startup-recovery-and-scheduling): recurring dispatch is independent of scan execution. Target locks and enqueue/cadence transactions prevent lost or duplicate scheduling.
+2. [Attempt workflow](ARCHITECTURE.md#workflow-one-scan-attempt): check ownership, scan outside the transaction, atomically acknowledge and publish. A failed write rolls everything back.
+3. [Recovery workflow](ARCHITECTURE.md#workflow-crash-recovery-and-stale-workers): lease expiry, retry delay, new attempt number, and fencing. Starting another worker does not invalidate healthy work.
+4. [Query workflow](ARCHITECTURE.md#workflow-image-cve-response): latest successful snapshot within a platform, effective severity, count/page in PostgreSQL, then full package details.
 
-The [image response workflow](ARCHITECTURE.md#workflow-image-cve-response) connects those tables to severity filtering and pagination. Explain why a failed rescan preserves results but a successful empty scan replaces them.
+Read `src/worker/scheduler.ts`, `src/worker/scan-job.ts`, and `src/db/queries.ts` alongside these diagrams. Explain the transactions and failure paths before discussing library APIs.
 
-## 4. Show normal behavior
+## Demonstrate the review improvements
 
-- Start from the documented prerequisites and local commands.
-- Wait for the first successful scan and inspect image status.
-- List images and severity counts.
-- Pick an actual CVE from the output and retrieve its affected images and packages.
-- Open `/docs/`, execute a severity filter, and inspect the generated response schema.
-- Request `limit=1` on a CVE list and follow `nextOffset`; explain why all packages stay with each CVE.
-- Run the Postman collection, which captures a live CVE for reverse lookup.
-- Inspect one `scan_reports` row in pgAdmin and explain its relationship to normalized findings.
+- Start two worker replicas using the README command. Each has two slots by default; a slow target does not prevent other targets from progressing. Capacity is configurable, not unlimited.
+- Set both platforms and query `?platform=linux/arm64`. History, current results, and retention remain independent of AMD64.
+- Run `npm run test:integration` against `scanner_test`. The queue tests use real PostgreSQL/pg-boss and include a killed child process, late worker completion, duplicate replay, concurrent dispatch, bounded retries, and simultaneous workers. They inject deterministic scanner results so registry availability does not decide the test outcome.
+- Explain why a transient failure retries soon while malformed output waits for the next scheduled occurrence. Show that a failed rescan leaves the last successful snapshot available.
 
-Use the commands in [README.md](../README.md). `GET /api/images/alpine/3.12/cves` provides a compact example; [the captured response](examples/alpine-cves.json) shows the exact fields. Select a CVE from the live results for reverse lookup rather than relying on a fixed sample ID.
+## Be ready to discuss tradeoffs
 
-## 5. Show failure behavior
+- pg-boss reuses PostgreSQL and permits atomic queue/result transactions. BullMQ would add Redis and a publication coordination problem; Temporal is more attractive for multi-step remediation workflows.
+- The 15-minute cadence is a scheduling target. Busy occurrences and missed intervals coalesce; there is no unlimited catch-up queue. Completion freshness still depends on capacity.
+- At-least-once execution can repeat Trivy work after a crash. An attempt-number guard protects publication; this is not exactly-once external execution.
+- SQL is still appropriate for migrations and focused PostgreSQL expressions. Drizzle owns selection, joins, CTEs, aggregation, paging, and deletion structure.
+- Severity is contextual. Tags can move; platforms and vulnerability-database updates change results. Digest metadata helps explain what was scanned.
+- Queue history expires separately from application history. The newest successful result survives retention even after repeated failures.
+- Error classification uses Trivy's text, caches cost disk per slot, and arbitrary registries/authentication/multi-tenancy are outside scope.
 
-Use deterministic tests for destructive or unreliable cases; keep the normal configuration intact.
+## Before presenting
 
-- A scanner timeout or malformed report marks the attempt failed.
-- Previously successful results remain available.
-- Another image continues scanning after one image fails.
-- A persistence failure rolls back the new snapshot.
-- An interrupted run is recovered after restart.
-
-These cases are covered in the PostgreSQL integration suite. After creating the test database as described in the README, a focused demonstration is:
-
-```sh
-TEST_DATABASE_URL=postgresql://scanner:scanner@localhost:5432/scanner_test \
-  npm run test:integration -- -t 'retains a failed rescan|rolls back|recovers interrupted'
-```
-
-## 6. Explain tradeoffs
-
-- Why PostgreSQL and a small API framework fit these queries.
-- Why a single worker and bounded concurrency are sufficient here.
-- What would require a broker, leases, workflow engine, longer archival retention, or analytical database.
-- How image tags, platforms, and vulnerability-database updates affect reproducibility.
-- Why unknown results are different from zero vulnerabilities.
-- Why offset pagination is sufficient here, and how cross-request snapshots could improve consistency at larger scale.
-- Why raw reports use a separate text table, and why retention must preserve an old successful scan through repeated failures.
-
-## 7. Be candid about the process
-
-Use `AI_USAGE.md` to identify concrete assistance and corrections. Use the blocker log in `TASKS.md` to explain anything unfinished, what was tried, and the next useful step. Do not present planned work as demonstrated behavior.
-
-## Before submitting
-
-- Confirm the reviewer can access the repository and that CI passes for the exact commit you submit.
-- Rehearse the README setup from a fresh checkout with separate test volumes and unused ports; verify a real scan and the API examples.
-- Explain the difference between unit tests, PostgreSQL integration tests, and the live Trivy check. Use the documented test commands; integration tests migrate the separately created test database.
-- Be ready to explain distinct CVE counts, contextual severity, the latest successful snapshot, transaction rollback, and restart recovery using the diagrams.
-- State the operating limits: sequential scans can miss the target cadence, `/health` does not check worker freshness, and separate pagination requests do not share a stable snapshot. Describe one concrete AI correction from `AI_USAGE.md`.
+Exercise the documented setup on a fresh database, run checks/build/integration tests, and try the Postman collection. Confirm the diagrams match the code. Explain one real failure and what the regression test proves. Read [AI_USAGE.md](../AI_USAGE.md) and be candid about both assistance and the overly reassuring original review.

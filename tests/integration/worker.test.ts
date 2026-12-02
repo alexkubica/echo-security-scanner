@@ -5,17 +5,87 @@ import { pino } from 'pino';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { loadConfig } from '../../src/config.js';
-import { images, scanReports, scanRuns } from '../../src/db/schema.js';
+import {
+  images,
+  scanReports,
+  scanRuns,
+  scanTargets,
+} from '../../src/db/schema.js';
 import { ScanError } from '../../src/scanner/trivy.js';
-import { runCycle } from '../../src/worker/cycle.js';
+import {
+  configureQueues,
+  createQueue,
+  scanQueue,
+  dispatchQueue,
+  maintenanceQueue,
+  type ScanJob,
+} from '../../src/worker/queue.js';
+import { enqueueDueTargets } from '../../src/worker/scheduler.js';
+import { processScanJob } from '../../src/worker/scan-job.js';
+import { scanImage } from '../../src/scanner/trivy.js';
 import { db, pool, fixture } from './database.js';
 
-const config = loadConfig({ DATABASE_URL: process.env.TEST_DATABASE_URL });
+const config = loadConfig({
+  DATABASE_URL: process.env.TEST_DATABASE_URL,
+  SCAN_RETRY_LIMIT: '0',
+});
 const logger = pino({ level: 'silent' });
 
-describe('scheduled scan cycle', () => {
+const boss = createQueue(config);
+boss.on('error', (error) => {
+  throw error;
+});
+beforeAll(async () => {
+  await boss.start();
+  await configureQueues(boss, config);
+});
+beforeEach(async () => {
+  await boss.unschedule(dispatchQueue);
+  await boss.unschedule(maintenanceQueue);
+  await boss.deleteAllJobs();
+});
+afterAll(async () => {
+  await boss.stop();
+});
+
+async function runBatch(
+  database: typeof db,
+  settings: typeof config,
+  log: typeof logger,
+  signal: AbortSignal,
+  scanner = scanImage,
+) {
+  await enqueueDueTargets(database, boss, settings);
+  const result = { succeeded: 0, failed: 0 };
+  while (!signal.aborted) {
+    const [job] = await boss.fetch<ScanJob>(scanQueue);
+    if (!job) break;
+    const outcome = await processScanJob(
+      database,
+      boss,
+      settings,
+      log,
+      job,
+      signal,
+      scanner,
+    );
+    result.succeeded += outcome.succeeded;
+    result.failed += outcome.failed;
+  }
+  return result;
+}
+
+describe('managed worker failure handling', () => {
   it('reports a failed one-shot batch through its exit code', async () => {
     await expect(
       promisify(execFile)(
@@ -26,104 +96,115 @@ describe('scheduled scan cycle', () => {
             ...process.env,
             DATABASE_URL: process.env.TEST_DATABASE_URL,
             TRIVY_PATH: `/missing-trivy-${randomUUID()}`,
+            SCAN_RETRY_LIMIT: '0',
           },
-          timeout: 5000,
+          timeout: 20000,
         },
       ),
     ).rejects.toMatchObject({ code: 1 });
     const attempts = await db.select().from(scanRuns);
     expect(attempts).toHaveLength(10);
     expect(attempts.every((attempt) => attempt.status === 'failed')).toBe(true);
-  });
+  }, 25000);
 
-  it.each(['SIGTERM', 'connection loss'] as const)(
-    'exits with the correct status after %s',
-    async (reason) => {
-      await db
-        .update(images)
-        .set({ nextScanAt: new Date(Date.now() + 60_000) });
-      const applicationName = `worker-test-${randomUUID()}`;
-      const url = new URL(process.env.TEST_DATABASE_URL!);
-      url.searchParams.set('application_name', applicationName);
-      const worker = promisify(execFile)(
+  it('runs two worker processes together and shuts down cleanly', async () => {
+    await db
+      .update(scanTargets)
+      .set({ nextScanAt: new Date(Date.now() + 60_000) });
+    const workers = [0, 1].map(() =>
+      promisify(execFile)(
         process.execPath,
         ['--import', 'tsx', 'src/worker/main.ts'],
         {
-          env: { ...process.env, DATABASE_URL: url.href },
-          timeout: 8000,
+          env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL },
+          timeout: 15000,
         },
-      );
-      const exited = worker.then(
-        ({ stdout }) => ({ code: 0, stdout }),
+      ),
+    );
+    const output = ['', ''];
+    workers.forEach((worker, index) =>
+      worker.child.stdout?.on('data', (chunk) => {
+        output[index] += String(chunk);
+      }),
+    );
+    const outcomes = workers.map((worker) =>
+      worker.then(
+        (result) => ({ ...result, code: 0 }),
         (error: { code: number; stdout: string }) => error,
+      ),
+    );
+    try {
+      await vi.waitFor(
+        () => {
+          expect(output.every((text) => text.includes('Worker ready'))).toBe(
+            true,
+          );
+        },
+        { timeout: 8000 },
       );
-      try {
-        const pid = await vi.waitFor(
-          async () => {
-            const result = await pool.query<{ pid: number }>(
-              `SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid
-               WHERE a.application_name = $1 AND l.locktype = 'advisory' AND l.granted`,
-              [applicationName],
-            );
-            expect(result.rows).toHaveLength(1);
-            return result.rows[0]!.pid;
-          },
-          { timeout: 3000 },
-        );
-        if (reason === 'SIGTERM') worker.child.kill('SIGTERM');
-        else await pool.query('SELECT pg_terminate_backend($1)', [pid]);
-
-        const result = await exited;
-        expect(result.code).toBe(reason === 'SIGTERM' ? 0 : 1);
-        if (reason === 'connection loss')
-          expect(result.stdout).toContain('Worker database connection failed');
-      } finally {
+      for (const worker of workers) worker.child.kill('SIGTERM');
+      for (const outcome of await Promise.all(outcomes))
+        expect(outcome.code).toBe(0);
+    } finally {
+      for (const worker of workers)
         if (worker.child.exitCode === null && worker.child.signalCode === null)
           worker.child.kill('SIGKILL');
-        await exited;
-      }
-    },
-    10_000,
-  );
-
-  it('refuses to start a second worker while the session lock is held', async () => {
-    const owner = await pool.connect();
-    try {
-      await owner.query('SELECT pg_advisory_lock(762013)');
-      await expect(
-        promisify(execFile)(
-          process.execPath,
-          ['--import', 'tsx', 'src/worker/main.ts', '--once'],
-          {
-            env: {
-              ...process.env,
-              DATABASE_URL: process.env.TEST_DATABASE_URL,
-            },
-            timeout: 5000,
-          },
-        ),
-      ).rejects.toMatchObject({
-        code: 1,
-        stdout: expect.stringContaining('Another worker already owns'),
-      });
-    } finally {
-      await owner.query('SELECT pg_advisory_unlock(762013)');
-      owner.release();
+      await Promise.all(outcomes);
     }
-  });
+  }, 20000);
+  it('exits with failure after a worker database connection is terminated', async () => {
+    await db
+      .update(scanTargets)
+      .set({ nextScanAt: new Date(Date.now() + 60_000) });
+    const url = new URL(process.env.TEST_DATABASE_URL!);
+    const application = `worker-loss-${randomUUID()}`;
+    url.searchParams.set('application_name', application);
+    const worker = promisify(execFile)(
+      process.execPath,
+      ['--import', 'tsx', 'src/worker/main.ts'],
+      {
+        env: { ...process.env, DATABASE_URL: url.href },
+        timeout: 10000,
+      },
+    );
+    let output = '';
+    worker.child.stdout?.on('data', (chunk) => {
+      output += String(chunk);
+    });
+    const outcome = worker.then(
+      () => ({ code: 0 }),
+      (error: { code: number }) => error,
+    );
+    try {
+      await vi.waitFor(() => expect(output).toContain('Worker ready'), {
+        timeout: 5000,
+      });
+      await pool.query(
+        'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1',
+        [application],
+      );
+      expect((await outcome).code).toBe(1);
+      expect(output).toContain('Worker database or queue failed');
+    } finally {
+      if (worker.child.exitCode === null && worker.child.signalCode === null)
+        worker.child.kill('SIGKILL');
+      await outcome;
+    }
+  }, 15000);
+
   it('isolates failures, records every attempt, and does not rescan images before due', async () => {
     const scanner = vi.fn(async (reference: string) => {
       if (reference === 'nginx:1.19') throw new Error('Image not found');
       return fixture;
     });
     const signal = new AbortController().signal;
-    expect(await runCycle(db, config, logger, signal, scanner)).toEqual({
+    expect(await runBatch(db, config, logger, signal, scanner)).toEqual({
       succeeded: 9,
       failed: 1,
     });
     expect(scanner).toHaveBeenCalledTimes(10);
     expect(await db.select().from(scanRuns)).toHaveLength(10);
-    expect(await runCycle(db, config, logger, signal, scanner)).toEqual({
+    expect(await runBatch(db, config, logger, signal, scanner)).toEqual({
       succeeded: 0,
       failed: 0,
     });
@@ -137,7 +218,7 @@ describe('scheduled scan cycle', () => {
       return { ...fixture, rawReport: '{"original":true}' };
     });
     expect(
-      await runCycle(db, config, logger, new AbortController().signal, scanner),
+      await runBatch(db, config, logger, new AbortController().signal, scanner),
     ).toEqual({ succeeded: 9, failed: 1 });
     const reports = await db.select().from(scanReports);
     expect(reports).toHaveLength(10);
@@ -149,12 +230,12 @@ describe('scheduled scan cycle', () => {
       .select()
       .from(images)
       .where(eq(images.name, 'nginx'));
-    const prior = await beginScan(db, image!.id, config.scanPlatform, 900);
+    const prior = await beginScan(db, image!.id, config.scanPlatform);
     await completeScan(db, prior.id, fixture);
     await db
-      .update(images)
-      .set({ nextScanAt: new Date() })
-      .where(eq(images.id, image!.id));
+      .update(scanTargets)
+      .set({ nextScanAt: new Date(0) })
+      .where(eq(scanTargets.imageId, image!.id));
     const marker = 'package-value-that-must-not-leak';
     const duplicate = { ...fixture.findings[0]!, packageName: marker };
     const scanner = async (reference: string) =>
@@ -175,7 +256,7 @@ describe('scheduled scan cycle', () => {
       },
     );
     expect(
-      await runCycle(
+      await runBatch(
         db,
         config,
         recordingLogger,
@@ -219,7 +300,7 @@ describe('scheduled scan cycle', () => {
         return fixture;
       };
       expect(
-        await runCycle(
+        await runBatch(
           db,
           config,
           logger,
@@ -251,7 +332,7 @@ describe('scheduled scan cycle', () => {
       throw new Error('Cancelled');
     });
     expect(
-      await runCycle(db, config, logger, controller.signal, scanner),
+      await runBatch(db, config, logger, controller.signal, scanner),
     ).toEqual({ succeeded: 0, failed: 1 });
     expect(scanner).toHaveBeenCalledTimes(1);
     expect((await db.select().from(scanRuns))[0]?.status).toBe('failed');
