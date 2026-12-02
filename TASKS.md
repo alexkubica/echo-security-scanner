@@ -32,11 +32,11 @@ Final retry review: a regression reproduced false retries when an image digest c
 - [x] Validate Compose and the running stack; rerun all nine Postman requests and seventeen assertions.
 - [x] Confirm the actual 900-second cadence from persisted queue jobs and successful Trivy attempts, without shortening the interval or restarting the worker.
 - [x] Compare `first-attempt` (`b2204ba`) with application revision `b3383e3` on GitHub: three commits and 37 changed files.
-- [x] Create a concise English revision summary with fixed/live diff links and links explaining each commit; render and inspect the Word document and verify its hyperlinks.
+- [x] Create a concise English revision summary with fixed/live diff links and links explaining each commit; render and inspect the Word document and PDF export, and verify their hyperlinks.
 
 Cadence evidence, captured on 2026-12-02: the worker started at 09:41:02 UTC and had zero restarts. All ten image jobs were queued at 09:54:51.008, 10:09:51.066, and 10:24:50.995 UTC; all thirty scans succeeded with distinct job IDs. Consecutive enqueue intervals were 900.058 and 899.929 seconds. The dispatcher schedule is every five seconds; the maintenance schedule is every minute. These measurements establish recurring enqueue cadence, not a completion deadline. The existing application configuration and data were left intact.
 
-See the [English summary](docs/SECOND_ATTEMPT_SUMMARY.md) and [one-page Word version](docs/SECOND_ATTEMPT_SUMMARY.docx). The verified application commit's [CI run](https://github.com/alexkubica/echo-security-scanner/actions/runs/46851669937) passed.
+See the [English summary](docs/SECOND_ATTEMPT_SUMMARY.md) and [one-page Word version](docs/SECOND_ATTEMPT_SUMMARY.docx), or [PDF version](docs/SECOND_ATTEMPT_SUMMARY.pdf). The verified application commit's [CI run](https://github.com/alexkubica/echo-security-scanner/actions/runs/46851669937) passed.
 
 ## Definition of done
 
