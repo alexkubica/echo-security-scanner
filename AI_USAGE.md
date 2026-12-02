@@ -2,6 +2,10 @@
 
 Codex assisted with planning, implementation, tests, documentation, and local verification. The user directed the scope, readability goals, commit workflow, and Node.js 26 upgrade.
 
+## Second attempt after review
+
+The reviewer liked the framework choices and file organization but wanted more managed scan scheduling and fuller use of Drizzle. Codex's original review gave too much weight to passing tests within the singleton design. The user authorized preserving that version on `first-attempt` and implementing managed jobs, typed queries, and multi-platform targets on `main`. Progress and new verification are tracked separately in `TASKS.md`.
+
 ## What helped
 
 - Turning the assignment into the deliverable checklist in `TASKS.md` and a compact design document.

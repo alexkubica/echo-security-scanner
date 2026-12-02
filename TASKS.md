@@ -2,7 +2,23 @@
 
 Keep this checklist current. A checked item means implemented and verified, not merely planned.
 
-Current milestone: assignment implementation and local verification complete. The main Compose stack is available locally; review the walkthrough before the interview.
+Current milestone: second attempt in progress after reviewer feedback. The original submission is preserved on `first-attempt` at `b2204ba`; the verification records below describe that version until superseded.
+
+## Second attempt: managed scans and typed queries
+
+- [x] Preserve and push the original submission as `first-attempt`.
+- [ ] Add pg-boss on the existing PostgreSQL instance; separate durable scheduling from scan execution.
+- [ ] Define startup, 15-minute cadence, missed-occurrence coalescing, overlap prevention, and bounded retry/backoff policies.
+- [ ] Support configurable concurrency and multiple workers without a global worker lock.
+- [ ] Recover expired jobs; fence obsolete attempts and make completion safe after duplicate delivery or lost acknowledgement.
+- [ ] Model image/platform scan targets, migrate existing history, and expose independent platform results through the API.
+- [ ] Replace whole handwritten application queries with Drizzle CTEs, joins, aggregation, and schema-derived selections; keep only focused SQL expressions.
+- [ ] Preserve atomic findings, prior successful results, safe diagnostics, raw reports, and retention per target.
+- [ ] Test independent workers, slow jobs, retry exhaustion, restart deduplication, crash recovery, idempotent publication, and multi-platform isolation against PostgreSQL/pg-boss.
+- [ ] Update Compose, configuration, README, API/Postman examples, schema/C4/workflow diagrams, walkthrough, and AI usage.
+- [ ] Verify upgrade and fresh setup, full checks/build, live Trivy scans, API examples, pushed commits, and CI.
+
+Planned implementation: keep Fastify/Drizzle/PostgreSQL; use pg-boss to manage durable jobs and ownership. A target is an image plus platform. Scheduling is independent of execution; redundant pending occurrences coalesce, retries are bounded, and the latest successful result is selected per target. A queue does not guarantee scan freshness without enough execution capacity. No cloud deployment or extra database service is needed.
 
 ## Definition of done
 
