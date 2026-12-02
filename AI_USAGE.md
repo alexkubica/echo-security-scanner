@@ -12,6 +12,8 @@ During implementation, tests caught an incorrect assumption that direct `fetch()
 
 Live verification went beyond fixtures: migration preserved 100 existing successful scans; two container workers scanned all ten assigned images; a fresh database scanned Alpine on AMD64 and ARM64 concurrently. Raw reports confirmed both architectures even though Trivy reported the same multi-platform repository digest. The live API/Postman checks and GitHub CI passed. The temporary verification database was removed afterward.
 
+At the user's request, Codex reran the full checks and audited persisted queue jobs against successful Trivy attempts. Three real 15-minute rounds completed all ten images without a worker restart. Codex compared the preserved branch with the verified application commit, wrote a concise English Markdown/Word summary with commit and diff links, rendered the final one-page document, and verified its six hyperlink targets. No application code or scheduling settings changed in this follow-up.
+
 ## What helped
 
 - Turning the assignment into the deliverable checklist in `TASKS.md` and a compact design document.

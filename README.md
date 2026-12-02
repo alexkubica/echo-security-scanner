@@ -257,6 +257,8 @@ CVE list routes default to 100 CVEs, with a maximum of 500. Follow `pagination.n
 
 ## Documentation and workflow
 
+- [Revision summary](docs/SECOND_ATTEMPT_SUMMARY.md), also available as [a one-page Word document](docs/SECOND_ATTEMPT_SUMMARY.docx): changes from `first-attempt`, commit/diff links, and live schedule verification.
+
 - [Design and schema](DESIGN.md): architecture, decisions, database diagram, and limitations.
 - [Architecture and workflows](docs/ARCHITECTURE.md): C4 context/container diagrams and decision flows for scheduling, scan completion, recovery, and API results.
 - [Interview walkthrough](docs/WALKTHROUGH.md): demonstration plan and reasoning prompts.

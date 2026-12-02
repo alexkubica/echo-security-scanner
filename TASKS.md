@@ -26,6 +26,18 @@ The live Postman collection passed nine requests and seventeen assertions. OpenA
 
 Final retry review: a regression reproduced false retries when an image digest contained `500`/`429`. HTTP-context matching fixes it; the final suite contains 46 unit tests and 52 integration tests. The API response example was refreshed from the upgraded application.
 
+## Follow-up: live cadence audit and concise revision summary
+
+- [x] Rerun all 46 unit tests and 52 PostgreSQL integration tests, type/format checks, and build.
+- [x] Validate Compose and the running stack; rerun all nine Postman requests and seventeen assertions.
+- [x] Confirm the actual 900-second cadence from persisted queue jobs and successful Trivy attempts, without shortening the interval or restarting the worker.
+- [x] Compare `first-attempt` (`b2204ba`) with application revision `b3383e3` on GitHub: three commits and 37 changed files.
+- [x] Create a concise English revision summary with fixed/live diff links and links explaining each commit; render and inspect the Word document and verify its hyperlinks.
+
+Cadence evidence, captured on 2026-12-02: the worker started at 09:41:02 UTC and had zero restarts. All ten image jobs were queued at 09:54:51.008, 10:09:51.066, and 10:24:50.995 UTC; all thirty scans succeeded with distinct job IDs. Consecutive enqueue intervals were 900.058 and 899.929 seconds. The dispatcher schedule is every five seconds; the maintenance schedule is every minute. These measurements establish recurring enqueue cadence, not a completion deadline. The existing application configuration and data were left intact.
+
+See the [English summary](docs/SECOND_ATTEMPT_SUMMARY.md) and [one-page Word version](docs/SECOND_ATTEMPT_SUMMARY.docx). The verified application commit's [CI run](https://github.com/alexkubica/echo-security-scanner/actions/runs/46851669937) passed.
+
 ## Definition of done
 
 - [x] Working scanner, API, and database with clear module boundaries.
